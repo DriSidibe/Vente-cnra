@@ -44,6 +44,8 @@ from main.serializers.stock_serializer import (
     MouvementStockSerializer,
 )
 
+from main.serializers.rapport_serializer import RapportSerializer
+
 
 # ==================================================
 # AUTHENTIFICATION
@@ -1040,3 +1042,106 @@ def ajouter_mouvement_stock(request):
             'details': str(error)
 
         }, status=500)
+
+
+
+@api_view(['GET'])
+def rapports_donnees(request):
+
+    if not request.user.is_authenticated:
+        return Response(
+            {'error': 'Authentification requise.'},
+            status=401
+        )
+
+    # Récupérer les ventes de l'utilisateur connecté
+    liste_ventes = (
+        Vente.objects
+        .filter(utilisateur=request.user)
+        .select_related('utilisateur', 'client_utilisateur')
+        .prefetch_related('lignes__produit')
+        .order_by('-date_creation')
+    )
+
+    # Sérialiser les ventes
+    serializer = RapportSerializer(
+        liste_ventes,
+        many=True
+    )
+
+    # Récupérer les produits
+    liste_produits = Produit.objects.all().order_by('nom')
+
+    produits_json = ProduitSerializer(
+        liste_produits,
+        many=True
+    ).data
+
+    # Récupérer les mouvements de stock
+    mouvements = (
+        MouvementStock.objects
+        .filter(utilisateur=request.user)
+        .select_related('produit', 'utilisateur')
+    )
+
+    mouvements_json = MouvementStockSerializer(
+        mouvements,
+        many=True
+    ).data
+
+    # Calculer le chiffre d'affaires
+    chiffre_affaires = (
+        liste_ventes
+        .filter(statut='Payée')
+        .aggregate(total=Sum('montant_total'))['total']
+        or Decimal('0.00')
+    )
+
+    # Calculer le nombre de clients distincts
+    nombre_clients = (
+        liste_ventes
+        .filter(client_utilisateur__isnull=False)
+        .values('client_utilisateur')
+        .distinct()
+        .count()
+    )
+
+    # Quantité totale en stock
+    quantite_stock = (
+        liste_produits
+        .aggregate(total=Sum('quantite'))['total']
+        or 0
+    )
+
+    # Total des entrées de stock
+    total_entrees = (
+        mouvements
+        .filter(type_mouvement='ENTREE')
+        .aggregate(total=Sum('quantite'))['total']
+        or 0
+    )
+
+    # Total des sorties de stock
+    total_sorties = (
+        mouvements
+        .filter(type_mouvement='SORTIE')
+        .aggregate(total=Sum('quantite'))['total']
+        or 0
+    )
+
+    statistiques = {
+        'nombre_ventes': liste_ventes.count(),
+        'chiffre_affaires': str(chiffre_affaires),
+        'nombre_clients': nombre_clients,
+        'nombre_produits': liste_produits.count(),
+        'quantite_stock': quantite_stock,
+        'total_entrees_stock': total_entrees,
+        'total_sorties_stock': total_sorties,
+    }
+
+    return Response({
+        'ventes': serializer.data,
+        'produits': produits_json,
+        'mouvements_stock': mouvements_json,
+        'statistiques': statistiques,
+    }, status=200)

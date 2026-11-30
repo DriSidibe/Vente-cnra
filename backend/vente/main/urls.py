@@ -25,4 +25,5 @@ urlpatterns = [
     path('stock/', views.stock, name='stock'),
     path('historique-stock/', views.historique_stock, name='historique_stock'),
     path('ajouter-mouvement-stock/', views.ajouter_mouvement_stock, name='ajouter_mouvement_stock'),
+    path('rapports-donnees/', views.rapports_donnees, name='rapports_donnees'),
 ]
