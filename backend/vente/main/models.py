@@ -4,16 +4,24 @@ from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.validators import MinValueValidator
 
+
+
+
 class UserProfile(models.Model):
 
     user = models.OneToOneField(
         User,
         on_delete=models.CASCADE,
-        related_name='profile'
+        related_name="profile"
     )
 
     api_key = models.CharField(
         max_length=255,
+        blank=True,
+        null=True
+    )
+
+    api_key_expiration_datetime= models.DateTimeField(
         blank=True,
         null=True
     )
@@ -227,10 +235,18 @@ class Contrat(models.Model):
         blank=True,
         related_name="contrats"
     )
+@property
+def cumul_versement(self):
+    from django.db.models import Sum
 
+    total = self.versements.aggregate(
+        total=Sum("montant_verse")
+    )["total"]
+
+    return total or 0
     def __str__(self):
         return self.numcontrat
-
+    
 
 # =====================================================
 # 7. LIGNE DE CONTRAT
@@ -266,8 +282,61 @@ class LigneContrat(models.Model):
         decimal_places=0
     )
 
+    # Quantité totale déjà livrée
+    cumul_livraison = models.PositiveIntegerField(
+        default=0
+    )
+
+    # Date de la dernière livraison
+    date_livraison = models.DateTimeField(
+        null=True,
+        blank=True
+    )
+
+    # Indique si la ligne est entièrement livrée
+    honore = models.BooleanField(
+        default=False
+    )
+
+    def actualiser_livraison(self):
+
+        from django.db.models import Sum
+        from django.utils import timezone
+
+        total_livre = LigneLivraison.objects.filter(
+            ligne_contrat=self,
+            livraison__statut="LIVREE"
+        ).aggregate(
+            total=Sum("quantitelivree")
+        )["total"] or 0
+
+        self.cumul_livraison = total_livre
+
+        self.honore = total_livre >= self.quantite
+
+        derniere_livraison = Livraison.objects.filter(
+            statut="LIVREE",
+            lignes__ligne_contrat=self
+        ).order_by("-datelivraison").first()
+
+        self.date_livraison = (
+            derniere_livraison.datelivraison
+            if derniere_livraison
+            else None
+        )
+
+        self.save(
+            update_fields=[
+                "cumul_livraison",
+                "date_livraison",
+                "honore"
+            ]
+        )
+
     def save(self, *args, **kwargs):
+
         self.montant_ligne = self.quantite * self.prix_unitaire
+
         super().save(*args, **kwargs)
 
     def __str__(self):

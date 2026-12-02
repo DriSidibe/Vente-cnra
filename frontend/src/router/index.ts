@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { definirSurSessionExpiree } from '@/utils/scripts/api'
 import { fermerSession, verifierSession } from '@/utils/scripts/auth'
 import Connexion from '@/components/Connexion.vue'
+import EnConstruction from '@/views/EnConstruction.vue'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -25,14 +26,14 @@ const router = createRouter({
       children: [
         { path: '', name: 'tableau-de-bord', component: () => import('@/views/TableauDeBord.vue'), meta: { titre: 'Tableau de bord' } },
         // @ts-ignore Vue component declaration is missing for this module.
-        { path: 'ventes', name: 'ventes', component: () => import('@/views/Ventes.vue'), meta: { titre: 'Ventes' } },
-        { path: 'produits', name: 'produits', component: () => import('@/views/Produits.vue'), meta: { titre: 'Produits' } },
-        { path: 'categories', name: 'categories', component: () => import('@/views/Categories.vue'), meta: { titre: 'Catégories' } },
-        { path: 'clients', name: 'clients', component: () => import('@/views/Clients.vue'), meta: { titre: 'Clients' } },
-        { path: 'stock', name: 'stock', component: () => import('@/views/Stock.vue'), meta: { titre: 'Stock' } },
-        { path: 'rapports', name: 'rapports', component: () => import('@/views/Rapports.vue'), meta: { titre: 'Rapports' } },
-        { path: 'utilisateurs', name: 'utilisateurs', component: () => import('@/views/Utilisateurs.vue'), meta: { titre: 'Utilisateurs' } },
-        { path: 'parametres', name: 'parametres', component: () => import('@/views/Parametres.vue'), meta: { titre: 'Paramètres' } },
+        { path: 'ventes', name: 'ventes', component: EnConstruction, meta: { titre: 'Ventes' } },
+        { path: 'produits', name: 'produits', component: EnConstruction, meta: { titre: 'Produits' } },
+        { path: 'categories', name: 'categories', component: EnConstruction, meta: { titre: 'Catégories' } },
+        { path: 'clients', name: 'clients', component: EnConstruction, meta: { titre: 'Clients' } },
+        { path: 'stock', name: 'stock', component: EnConstruction, meta: { titre: 'Stock' } },
+        { path: 'rapports', name: 'rapports', component: EnConstruction, meta: { titre: 'Rapports' } },
+        { path: 'utilisateurs', name: 'utilisateurs', component: EnConstruction, meta: { titre: 'Utilisateurs' } },
+        { path: 'parametres', name: 'parametres', component: EnConstruction, meta: { titre: 'Paramètres' } },
       ],
     },
     { path: '/:chemin(.*)*', name: 'introuvable', component: () => import('@/views/PageIntrouvable.vue'), meta: { titre: 'Page introuvable' } },
