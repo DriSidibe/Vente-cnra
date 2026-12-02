@@ -1,12 +1,8 @@
 
 from django.db import models
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.validators import MinValueValidator
-
-
-# ==================================================
-# PROFIL UTILISATEUR ET AUTHENTIFICATION
-# ==================================================
 
 class UserProfile(models.Model):
 
@@ -22,193 +18,238 @@ class UserProfile(models.Model):
         null=True
     )
 
-    api_key_expiration_datetime = models.DateTimeField(
-        blank=True,
-        null=True
+# =====================================================
+# 1. UTILISATEUR
+# =====================================================
+
+class Utilisateur(models.Model):
+    matriculeutilisa = models.BigAutoField(primary_key=True)
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="profil_cnra"
     )
+
+    actif = models.BooleanField(default=True)
+    date_creation = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
         return self.user.username
 
-    class Meta:
-        db_table = 'user_profile'
-        verbose_name = 'Profil utilisateur'
-        verbose_name_plural = 'Profils utilisateurs'
 
+# =====================================================
+# 2. PERSONNEL
+# =====================================================
 
-# ==================================================
-# GESTION DES PRODUITS
-# ==================================================
-
-class Produit(models.Model):
-
-    nom = models.CharField(
-        max_length=150
-    )
-
-    reference = models.CharField(
-        max_length=50,
-        unique=True
-    )
-
-    description = models.TextField(
-        blank=True,
-        null=True
-    )
-
-    categorie = models.CharField(
-        max_length=100
-    )
-
-    prix_achat = models.DecimalField(
-        max_digits=12,
-        decimal_places=2,
-        validators=[MinValueValidator(0)]
-    )
-
-    prix_vente = models.DecimalField(
-        max_digits=12,
-        decimal_places=2,
-        validators=[MinValueValidator(0)]
-    )
-
-    quantite = models.PositiveIntegerField(
-        default=0
-    )
-
-    seuil_alerte = models.PositiveIntegerField(
-        default=5
-    )
-
-    image = models.ImageField(
-        upload_to='produits/',
-        blank=True,
-        null=True
-    )
-
-    date_ajout = models.DateTimeField(
-        auto_now_add=True
-    )
-
-    date_modification = models.DateTimeField(
-        auto_now=True
-    )
-
-    actif = models.BooleanField(
-        default=True
-    )
-
-    class Meta:
-        db_table = 'produit'
-        ordering = ['-date_ajout']
-        verbose_name = 'Produit'
-        verbose_name_plural = 'Produits'
-        indexes = [
-            models.Index(fields=['reference']),
-            models.Index(fields=['categorie']),
-            models.Index(fields=['actif']),
-        ]
+class Personnel(models.Model):
+    matriculeperso = models.BigAutoField(primary_key=True)
+    nom_prenom = models.CharField(max_length=150)
+    fonction = models.CharField(max_length=100)
+    contactperso = models.CharField(max_length=30)
+    email = models.EmailField(unique=True, null=True, blank=True)
+    actif = models.BooleanField(default=True)
 
     def __str__(self):
-        return f"{self.nom} ({self.reference})"
+        return self.nom_prenom
 
 
-# ==================================================
-# GESTION DES VENTES
-# ==================================================
+# =====================================================
+# 3. CLIENT
+# =====================================================
 
-class Vente(models.Model):
+class Client(models.Model):
+    codeclient = models.CharField(
+        max_length=20,
+        primary_key=True
+    )
 
-    STATUT_CHOICES = [
-        ('Payée', 'Payée'),
-        ('En attente', 'En attente'),
-        ('Annulée', 'Annulée'),
-    ]
+    nom_prenom = models.CharField(max_length=150)
+    contact = models.CharField(max_length=30)
+    email = models.EmailField(unique=True, null=True, blank=True)
+    region = models.CharField(max_length=100)
+    cni = models.CharField(max_length=50, unique=True, null=True, blank=True)
+    adresse = models.TextField(null=True, blank=True)
 
-    PAIEMENT_CHOICES = [
-        ('Espèces', 'Espèces'),
-        ('Orange Money', 'Orange Money'),
-        ('MTN Money', 'MTN Money'),
-        ('Wave', 'Wave'),
-        ('Virement bancaire', 'Virement bancaire'),
-    ]
+    date_creation = models.DateTimeField(auto_now_add=True)
 
     utilisateur = models.ForeignKey(
-        User,
-        on_delete=models.PROTECT,
-        related_name='ventes'
+        Utilisateur,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="clients"
     )
 
-    client = models.CharField(
-        max_length=150
+    def __str__(self):
+        return f"{self.codeclient} - {self.nom_prenom}"
+
+
+# =====================================================
+# 4. CATEGORIE DE PRODUIT
+# =====================================================
+
+class CategorieProduit(models.Model):
+    id_categorie = models.BigAutoField(primary_key=True)
+    nom_categorie = models.CharField(max_length=100, unique=True)
+    description = models.TextField(null=True, blank=True)
+    actif = models.BooleanField(default=True)
+
+    def __str__(self):
+        return self.nom_categorie
+
+
+# =====================================================
+# 5. PRODUIT
+# =====================================================
+
+class Produit(models.Model):
+    codeproduit = models.CharField(
+        max_length=30,
+        primary_key=True
     )
 
-    client_utilisateur = models.ForeignKey(
-    User,
-    on_delete=models.SET_NULL,
-    null=True,
-    blank=True,
-    related_name='achats'
-)
+    designationprod = models.CharField(max_length=200)
+    description = models.TextField(null=True, blank=True)
 
-    date_vente = models.DateField(
-        auto_now_add=True
+    categorie = models.ForeignKey(
+        CategorieProduit,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="produits"
     )
 
-    montant_total = models.DecimalField(
-        max_digits=12,
-        decimal_places=2,
+    prix_unitaire_local = models.DecimalField(
+        max_digits=14,
+        decimal_places=0,
         default=0,
         validators=[MinValueValidator(0)]
     )
 
-    paiement = models.CharField(
-        max_length=50,
-        choices=PAIEMENT_CHOICES
+    prix_unitaire_externe = models.DecimalField(
+        max_digits=14,
+        decimal_places=0,
+        default=0,
+        validators=[MinValueValidator(0)]
+    )
+
+    stockdisponible = models.PositiveIntegerField(default=0)
+    seuil_alerte = models.PositiveIntegerField(default=0)
+    actif = models.BooleanField(default=True)
+
+    utilisateur = models.ForeignKey(
+        Utilisateur,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="produits"
+    )
+
+    def __str__(self):
+        return f"{self.codeproduit} - {self.designationprod}"
+
+
+# =====================================================
+# 6. CONTRAT
+# =====================================================
+
+class Contrat(models.Model):
+
+    TYPE_VENTE = [
+        ("LOCAL", "Vente locale"),
+        ("EXTERNE", "Vente externe"),
+    ]
+
+    MODE_PAIEMENT = [
+        ("ESPECES", "Espèces"),
+        ("CHEQUE", "Chèque"),
+        ("VIREMENT", "Virement bancaire"),
+        ("MOBILE_MONEY", "Mobile Money"),
+    ]
+
+    STATUT = [
+        ("EN_ATTENTE", "En attente"),
+        ("EN_COURS", "En cours"),
+        ("PAYE", "Payé"),
+        ("ANNULE", "Annulé"),
+    ]
+
+    numcontrat = models.CharField(
+        max_length=30,
+        primary_key=True
+    )
+
+    datecontrat = models.DateTimeField(auto_now_add=True)
+
+    typevente = models.CharField(
+        max_length=20,
+        choices=TYPE_VENTE
+    )
+
+    modepaiement = models.CharField(
+        max_length=30,
+        choices=MODE_PAIEMENT,
+        null=True,
+        blank=True
+    )
+
+    frais_timbre = models.DecimalField(
+        max_digits=14,
+        decimal_places=0,
+        default=0
+    )
+
+    montant_total = models.DecimalField(
+        max_digits=14,
+        decimal_places=0,
+        default=0
     )
 
     statut = models.CharField(
         max_length=20,
-        choices=STATUT_CHOICES,
-        default='Payée'
+        choices=STATUT,
+        default="EN_ATTENTE"
     )
 
-    date_creation = models.DateTimeField(
-        auto_now_add=True
+    observation = models.TextField(null=True, blank=True)
+
+    client = models.ForeignKey(
+        Client,
+        on_delete=models.PROTECT,
+        related_name="contrats"
     )
 
-    class Meta:
-        db_table = 'vente'
-        ordering = ['-date_creation']
-        verbose_name = 'Vente'
-        verbose_name_plural = 'Ventes'
-        indexes = [
-            models.Index(fields=['utilisateur', 'date_vente']),
-            models.Index(fields=['statut']),
-        ]
+    utilisateur = models.ForeignKey(
+        Utilisateur,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="contrats"
+    )
 
     def __str__(self):
-        return f"Vente #{self.id} - {self.client}"
+        return self.numcontrat
 
 
+# =====================================================
+# 7. LIGNE DE CONTRAT
+# =====================================================
 
+class LigneContrat(models.Model):
 
-# ==================================================
-# DÉTAILS DES VENTES
-# ==================================================
+    id_ligne_contrat = models.BigAutoField(primary_key=True)
 
-class LigneVente(models.Model):
-
-    vente = models.ForeignKey(
-        Vente,
+    contrat = models.ForeignKey(
+        Contrat,
         on_delete=models.CASCADE,
-        related_name='lignes'
+        related_name="lignes"
     )
 
     produit = models.ForeignKey(
         Produit,
         on_delete=models.PROTECT,
-        related_name='lignes_vente'
+        related_name="lignes_contrat"
     )
 
     quantite = models.PositiveIntegerField(
@@ -216,67 +257,281 @@ class LigneVente(models.Model):
     )
 
     prix_unitaire = models.DecimalField(
-        max_digits=12,
-        decimal_places=2,
-        validators=[MinValueValidator(0)]
+        max_digits=14,
+        decimal_places=0
     )
 
-    sous_total = models.DecimalField(
-        max_digits=12,
-        decimal_places=2,
-        validators=[MinValueValidator(0)]
+    montant_ligne = models.DecimalField(
+        max_digits=14,
+        decimal_places=0
     )
 
-    class Meta:
-        db_table = 'ligne_vente'
-        verbose_name = 'Ligne de vente'
-        verbose_name_plural = 'Lignes de vente'
+    def save(self, *args, **kwargs):
+        self.montant_ligne = self.quantite * self.prix_unitaire
+        super().save(*args, **kwargs)
 
     def __str__(self):
-        return (
-            f"{self.produit.nom} - "
-            f"{self.quantite} unité(s)"
-        )
+        return f"{self.contrat} - {self.produit}"
 
 
+# =====================================================
+# 8. VERSEMENT
+# =====================================================
 
+class Versement(models.Model):
+
+    MODE_PAIEMENT = [
+        ("ESPECES", "Espèces"),
+        ("CHEQUE", "Chèque"),
+        ("VIREMENT", "Virement bancaire"),
+        ("MOBILE_MONEY", "Mobile Money"),
+    ]
+
+    numversement = models.CharField(
+        max_length=30,
+        primary_key=True
+    )
+
+    dateversement = models.DateField(auto_now_add=True)
+    heureversement = models.TimeField(null=True, blank=True)
+
+    montant_verse = models.DecimalField(
+        max_digits=14,
+        decimal_places=0,
+        validators=[MinValueValidator(1)]
+    )
+
+    modepaiement = models.CharField(
+        max_length=30,
+        choices=MODE_PAIEMENT
+    )
+
+    reference_paiement = models.CharField(
+        max_length=100,
+        null=True,
+        blank=True
+    )
+
+    lieupaiement = models.CharField(
+        max_length=150,
+        null=True,
+        blank=True
+    )
+
+    observation = models.TextField(null=True, blank=True)
+
+    contrat = models.ForeignKey(
+        Contrat,
+        on_delete=models.PROTECT,
+        related_name="versements"
+    )
+
+    utilisateur = models.ForeignKey(
+        Utilisateur,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="versements"
+    )
+
+    personnel = models.ForeignKey(
+        Personnel,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="versements"
+    )
+
+    def __str__(self):
+        return self.numversement
+
+
+# =====================================================
+# 9. LIVRAISON
+# =====================================================
+
+class Livraison(models.Model):
+
+    STATUT = [
+        ("EN_PREPARATION", "En préparation"),
+        ("EN_COURS", "En cours"),
+        ("LIVREE", "Livrée"),
+        ("ANNULEE", "Annulée"),
+    ]
+
+    numlivraison = models.CharField(
+        max_length=30,
+        primary_key=True
+    )
+
+    datelivraison = models.DateTimeField(auto_now_add=True)
+
+    statut = models.CharField(
+        max_length=30,
+        choices=STATUT,
+        default="EN_PREPARATION"
+    )
+
+    adresse_livraison = models.TextField(
+        null=True,
+        blank=True
+    )
+
+    observation = models.TextField(null=True, blank=True)
+
+    utilisateur = models.ForeignKey(
+        Utilisateur,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="livraisons"
+    )
+
+    personnel = models.ForeignKey(
+        Personnel,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="livraisons"
+    )
+
+    contrat = models.ForeignKey(
+        Contrat,
+        on_delete=models.PROTECT,
+        related_name="livraisons"
+    )
+
+    def __str__(self):
+        return self.numlivraison
+
+
+# =====================================================
+# 10. LIGNE DE LIVRAISON
+# =====================================================
+
+class LigneLivraison(models.Model):
+
+    id_ligne_livraison = models.BigAutoField(primary_key=True)
+
+    livraison = models.ForeignKey(
+        Livraison,
+        on_delete=models.CASCADE,
+        related_name="lignes"
+    )
+
+    ligne_contrat = models.ForeignKey(
+        LigneContrat,
+        on_delete=models.PROTECT,
+        related_name="lignes_livraison"
+    )
+
+    quantitelivree = models.PositiveIntegerField(
+        validators=[MinValueValidator(1)]
+    )
+
+    def __str__(self):
+        return f"{self.livraison} - {self.ligne_contrat.produit}"
+
+
+# =====================================================
+# 11. BON DE LIVRAISON
+# =====================================================
+
+class BonLivraison(models.Model):
+
+    idbonlivre = models.BigAutoField(primary_key=True)
+
+    numero_bon = models.CharField(
+        max_length=30,
+        unique=True
+    )
+
+    date_emission = models.DateTimeField(auto_now_add=True)
+
+    livraison = models.OneToOneField(
+        Livraison,
+        on_delete=models.PROTECT,
+        related_name="bon_livraison"
+    )
+
+    observation = models.TextField(null=True, blank=True)
+
+    def __str__(self):
+        return self.numero_bon
+
+
+# =====================================================
+# 12. MOUVEMENT DE STOCK
+# =====================================================
 
 class MouvementStock(models.Model):
-    TYPE_CHOICES = [
-        ('ENTREE', 'Entrée'),
-        ('SORTIE', 'Sortie'),
+
+    NATURE = [
+        ("ENTREE", "Entrée en stock"),
+        ("SORTIE", "Sortie de stock"),
+        ("AJUSTEMENT", "Ajustement de stock"),
     ]
+
+    SENS = [
+        ("ENTREE", "Entrée"),
+        ("SORTIE", "Sortie"),
+    ]
+
+    id_mouvement = models.BigAutoField(primary_key=True)
+
+    date_mouvement = models.DateTimeField(auto_now_add=True)
+
+    nature = models.CharField(
+        max_length=20,
+        choices=NATURE
+    )
+
+    sens = models.CharField(
+        max_length=20,
+        choices=SENS
+    )
+
+    quantite = models.PositiveIntegerField(
+        validators=[MinValueValidator(1)]
+    )
+
+    provenance = models.CharField(
+        max_length=150,
+        null=True,
+        blank=True
+    )
+
+    observation = models.TextField(null=True, blank=True)
 
     produit = models.ForeignKey(
         Produit,
         on_delete=models.PROTECT,
-        related_name='mouvements_stock'
+        related_name="mouvements_stock"
     )
 
-    type_mouvement = models.CharField(
-        max_length=10,
-        choices=TYPE_CHOICES
-    )
-
-    quantite = models.PositiveIntegerField()
-
-    motif = models.CharField(
-        max_length=255,
+    contrat = models.ForeignKey(
+        Contrat,
+        on_delete=models.SET_NULL,
+        null=True,
         blank=True,
-        null=True
+        related_name="mouvements_stock"
+    )
+
+    livraison = models.ForeignKey(
+        Livraison,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="mouvements_stock"
     )
 
     utilisateur = models.ForeignKey(
-        User,
-        on_delete=models.PROTECT,
-        related_name='mouvements_stock'
+        Utilisateur,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="mouvements_stock"
     )
 
-    date_mouvement = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        db_table = 'mouvement_stock'
-        ordering = ['-date_mouvement']
-
     def __str__(self):
-        return f"{self.type_mouvement} - {self.produit.nom} ({self.quantite})"
+        return f"{self.produit} - {self.nature} - {self.quantite}"
