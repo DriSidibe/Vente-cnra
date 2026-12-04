@@ -1,34 +1,66 @@
 
-from django.db import models
+from django.db import models, transaction
 from django.conf import settings
-from django.contrib.auth.models import User
-from django.core.validators import MinValueValidator
+from django.core.validators import MinValueValidator, MaxValueValidator
+from django.db.models import Sum
+from django.core.exceptions import ValidationError
+from decimal import Decimal
 
 
-
+# ==========================================================
+# 1. PROFIL UTILISATEUR
+# ==========================================================
 
 class UserProfile(models.Model):
-
     user = models.OneToOneField(
-        User,
+        settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
-        related_name="profile"
+        related_name="api_profile"
     )
-
     api_key = models.CharField(
         max_length=255,
-        blank=True,
-        null=True
+        unique=True,
+        null=True,
+        blank=True
+    )
+    api_key_expiration_datetime = models.DateTimeField(
+        null=True,
+        blank=True
     )
 
-    api_key_expiration_datetime= models.DateTimeField(
-        blank=True,
-        null=True
-    )
+    def __str__(self):
+        return self.user.username
 
-# =====================================================
-# 1. UTILISATEUR
-# =====================================================
+
+# ==========================================================
+# 2. ROLE
+# ==========================================================
+
+class Role(models.Model):
+    id_role = models.AutoField(primary_key=True)
+    nom_role = models.CharField(max_length=100, unique=True)
+    description = models.TextField(blank=True, null=True)
+
+    def __str__(self):
+        return self.nom_role
+
+
+# ==========================================================
+# 3. PERMISSION
+# ==========================================================
+
+class Permission(models.Model):
+    id_permission = models.AutoField(primary_key=True)
+    nom_permission = models.CharField(max_length=100, unique=True)
+    description = models.TextField(blank=True, null=True)
+
+    def __str__(self):
+        return self.nom_permission
+
+
+# ==========================================================
+# 4. UTILISATEUR
+# ==========================================================
 
 class Utilisateur(models.Model):
     matriculeutilisa = models.BigAutoField(primary_key=True)
@@ -39,6 +71,12 @@ class Utilisateur(models.Model):
         related_name="profil_cnra"
     )
 
+    roles = models.ManyToManyField(
+        Role,
+        related_name="utilisateurs",
+        blank=True
+    )
+
     actif = models.BooleanField(default=True)
     date_creation = models.DateTimeField(auto_now_add=True)
 
@@ -46,38 +84,49 @@ class Utilisateur(models.Model):
         return self.user.username
 
 
-# =====================================================
-# 2. PERSONNEL
-# =====================================================
+# ==========================================================
+# 5. PERSONNEL
+# ==========================================================
 
 class Personnel(models.Model):
     matriculeperso = models.BigAutoField(primary_key=True)
     nom_prenom = models.CharField(max_length=150)
     fonction = models.CharField(max_length=100)
     contactperso = models.CharField(max_length=30)
-    email = models.EmailField(unique=True, null=True, blank=True)
+
+    email = models.EmailField(
+        unique=True,
+        null=True,
+        blank=True
+    )
+
     actif = models.BooleanField(default=True)
 
     def __str__(self):
         return self.nom_prenom
 
 
-# =====================================================
-# 3. CLIENT
-# =====================================================
+# ==========================================================
+# 6. CLIENT
+# ==========================================================
 
 class Client(models.Model):
     codeclient = models.CharField(
-        max_length=20,
+        max_length=30,
         primary_key=True
     )
 
     nom_prenom = models.CharField(max_length=150)
     contact = models.CharField(max_length=30)
-    email = models.EmailField(unique=True, null=True, blank=True)
+
+    email = models.EmailField(
+        null=True,
+        blank=True
+    )
+
     region = models.CharField(max_length=100)
-    cni = models.CharField(max_length=50, unique=True, null=True, blank=True)
-    adresse = models.TextField(null=True, blank=True)
+    cni = models.CharField(max_length=50, blank=True, null=True)
+    adresse = models.TextField(blank=True, null=True)
 
     date_creation = models.DateTimeField(auto_now_add=True)
 
@@ -90,26 +139,26 @@ class Client(models.Model):
     )
 
     def __str__(self):
-        return f"{self.codeclient} - {self.nom_prenom}"
+        return self.nom_prenom
 
 
-# =====================================================
-# 4. CATEGORIE DE PRODUIT
-# =====================================================
+# ==========================================================
+# 7. CATEGORIE PRODUIT
+# ==========================================================
 
 class CategorieProduit(models.Model):
-    id_categorie = models.BigAutoField(primary_key=True)
+    id_categorie = models.AutoField(primary_key=True)
     nom_categorie = models.CharField(max_length=100, unique=True)
-    description = models.TextField(null=True, blank=True)
+    description = models.TextField(blank=True, null=True)
     actif = models.BooleanField(default=True)
 
     def __str__(self):
         return self.nom_categorie
 
 
-# =====================================================
-# 5. PRODUIT
-# =====================================================
+# ==========================================================
+# 8. PRODUIT
+# ==========================================================
 
 class Produit(models.Model):
     codeproduit = models.CharField(
@@ -117,8 +166,8 @@ class Produit(models.Model):
         primary_key=True
     )
 
-    designationprod = models.CharField(max_length=200)
-    description = models.TextField(null=True, blank=True)
+    designationprod = models.CharField(max_length=150)
+    description = models.TextField(blank=True, null=True)
 
     categorie = models.ForeignKey(
         CategorieProduit,
@@ -129,21 +178,19 @@ class Produit(models.Model):
     )
 
     prix_unitaire_local = models.DecimalField(
-        max_digits=14,
-        decimal_places=0,
-        default=0,
+        max_digits=12,
+        decimal_places=2,
         validators=[MinValueValidator(0)]
     )
 
     prix_unitaire_externe = models.DecimalField(
-        max_digits=14,
-        decimal_places=0,
-        default=0,
+        max_digits=12,
+        decimal_places=2,
         validators=[MinValueValidator(0)]
     )
 
     stockdisponible = models.PositiveIntegerField(default=0)
-    seuil_alerte = models.PositiveIntegerField(default=0)
+    seuil_alerte = models.PositiveIntegerField(default=5)
     actif = models.BooleanField(default=True)
 
     utilisateur = models.ForeignKey(
@@ -155,12 +202,17 @@ class Produit(models.Model):
     )
 
     def __str__(self):
-        return f"{self.codeproduit} - {self.designationprod}"
+        return self.designationprod
+
+    @property
+    def stock_faible(self):
+        return self.stockdisponible <= self.seuil_alerte
 
 
-# =====================================================
-# 6. CONTRAT
-# =====================================================
+# ==========================================================
+# 9. CONTRAT
+# Un contrat concerne un seul produit
+# ==========================================================
 
 class Contrat(models.Model):
 
@@ -174,6 +226,7 @@ class Contrat(models.Model):
         ("CHEQUE", "Chèque"),
         ("VIREMENT", "Virement bancaire"),
         ("MOBILE_MONEY", "Mobile Money"),
+        ("WAVE", "Wave"),
     ]
 
     STATUT = [
@@ -183,12 +236,15 @@ class Contrat(models.Model):
         ("ANNULE", "Annulé"),
     ]
 
+    # Informations générales
     numcontrat = models.CharField(
         max_length=30,
         primary_key=True
     )
 
-    datecontrat = models.DateTimeField(auto_now_add=True)
+    datecontrat = models.DateTimeField(
+        auto_now_add=True
+    )
 
     typevente = models.CharField(
         max_length=20,
@@ -202,150 +258,181 @@ class Contrat(models.Model):
         blank=True
     )
 
+    # Informations financières
+    quantite = models.PositiveIntegerField(
+        validators=[MinValueValidator(1)]
+    )
+
+    prix_unitaire = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        validators=[MinValueValidator(0)]
+    )
+
+    pourcentage_securite = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal("0"),
+        validators=[
+            MinValueValidator(Decimal("0")),
+            MaxValueValidator(Decimal("5"))
+        ]
+    )
+
+    volant_securite = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal("0")
+    )
+
+    remise = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=Decimal("0")
+    )
+
     frais_timbre = models.DecimalField(
-        max_digits=14,
-        decimal_places=0,
-        default=0
+        max_digits=12,
+        decimal_places=2,
+        default=Decimal("0"),
+        validators=[MinValueValidator(Decimal("0"))]
     )
 
     montant_total = models.DecimalField(
         max_digits=14,
-        decimal_places=0,
-        default=0
+        decimal_places=2,
+        default=Decimal("0")
     )
 
+    # Livraison
+    date_rdv_livraison = models.DateField(
+        null=True,
+        blank=True
+    )
+
+    # Responsables du contrat
+    cdex = models.ForeignKey(
+        "Personnel",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="contrats_cdex"
+    )
+
+    directeur_station = models.ForeignKey(
+        "Personnel",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="contrats_directeur_station"
+    )
+
+    # État et observation
     statut = models.CharField(
         max_length=20,
         choices=STATUT,
         default="EN_ATTENTE"
     )
 
-    observation = models.TextField(null=True, blank=True)
+    observation = models.TextField(
+        null=True,
+        blank=True
+    )
 
+    # Relations
     client = models.ForeignKey(
-        Client,
+        "Client",
+        on_delete=models.PROTECT,
+        related_name="contrats"
+    )
+
+    produit = models.ForeignKey(
+        "Produit",
         on_delete=models.PROTECT,
         related_name="contrats"
     )
 
     utilisateur = models.ForeignKey(
-        Utilisateur,
+        "Utilisateur",
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
         related_name="contrats"
     )
-@property
-def cumul_versement(self):
-    from django.db.models import Sum
-
-    total = self.versements.aggregate(
-        total=Sum("montant_verse")
-    )["total"]
-
-    return total or 0
-    def __str__(self):
-        return self.numcontrat
-    
-
-# =====================================================
-# 7. LIGNE DE CONTRAT
-# =====================================================
-
-class LigneContrat(models.Model):
-
-    id_ligne_contrat = models.BigAutoField(primary_key=True)
-
-    contrat = models.ForeignKey(
-        Contrat,
-        on_delete=models.CASCADE,
-        related_name="lignes"
-    )
-
-    produit = models.ForeignKey(
-        Produit,
-        on_delete=models.PROTECT,
-        related_name="lignes_contrat"
-    )
-
-    quantite = models.PositiveIntegerField(
-        validators=[MinValueValidator(1)]
-    )
-
-    prix_unitaire = models.DecimalField(
-        max_digits=14,
-        decimal_places=0
-    )
-
-    montant_ligne = models.DecimalField(
-        max_digits=14,
-        decimal_places=0
-    )
-
-    # Quantité totale déjà livrée
-    cumul_livraison = models.PositiveIntegerField(
-        default=0
-    )
-
-    # Date de la dernière livraison
-    date_livraison = models.DateTimeField(
-        null=True,
-        blank=True
-    )
-
-    # Indique si la ligne est entièrement livrée
-    honore = models.BooleanField(
-        default=False
-    )
-
-    def actualiser_livraison(self):
-
-        from django.db.models import Sum
-        from django.utils import timezone
-
-        total_livre = LigneLivraison.objects.filter(
-            ligne_contrat=self,
-            livraison__statut="LIVREE"
-        ).aggregate(
-            total=Sum("quantitelivree")
-        )["total"] or 0
-
-        self.cumul_livraison = total_livre
-
-        self.honore = total_livre >= self.quantite
-
-        derniere_livraison = Livraison.objects.filter(
-            statut="LIVREE",
-            lignes__ligne_contrat=self
-        ).order_by("-datelivraison").first()
-
-        self.date_livraison = (
-            derniere_livraison.datelivraison
-            if derniere_livraison
-            else None
-        )
-
-        self.save(
-            update_fields=[
-                "cumul_livraison",
-                "date_livraison",
-                "honore"
-            ]
-        )
 
     def save(self, *args, **kwargs):
+        """
+        Calcule automatiquement :
+        - le volant de sécurité ;
+        - la remise ;
+        - les frais de timbre applicables ;
+        - le montant total.
+        """
 
-        self.montant_ligne = self.quantite * self.prix_unitaire
+        quantite = Decimal(str(self.quantite or 0))
+        prix = self.prix_unitaire or Decimal("0")
+        pourcentage = self.pourcentage_securite or Decimal("0")
+
+        montant_ht = quantite * prix
+
+        # Le volant de sécurité correspond au double du pourcentage.
+        self.volant_securite = pourcentage * Decimal("2")
+
+        # Calcul de la remise.
+        self.remise = (
+            montant_ht * self.volant_securite
+        ) / Decimal("100")
+
+        # Les frais de timbre ne s'appliquent qu'aux paiements en espèces.
+        if self.modepaiement != "ESPECES":
+            self.frais_timbre = Decimal("0")
+
+        # Calcul du montant total.
+        self.montant_total = (
+            montant_ht
+            - self.remise
+            + (self.frais_timbre or Decimal("0"))
+        )
 
         super().save(*args, **kwargs)
 
+    @property
+    def cumul_versement(self):
+        total = self.versements.aggregate(
+            total=Sum("montant_verse")
+        )["total"]
+
+        return total or Decimal("0")
+
+    @property
+    def reste_a_payer(self):
+        return self.montant_total - self.cumul_versement
+
+    @property
+    def cumul_livraison(self):
+        total = self.livraisons.filter(
+            statut="LIVREE"
+        ).aggregate(
+            total=Sum("quantite_livree")
+        )["total"]
+
+        return total or 0
+
+    @property
+    def reste_a_livrer(self):
+        return max(0, self.quantite - self.cumul_livraison)
+
+    @property
+    def honore(self):
+        return self.cumul_livraison >= self.quantite
+
     def __str__(self):
-        return f"{self.contrat} - {self.produit}"
+        return self.numcontrat
 
 
-# =====================================================
-# 8. VERSEMENT
-# =====================================================
+# ==========================================================
+# 10. VERSEMENT
+# ==========================================================
 
 class Versement(models.Model):
 
@@ -366,7 +453,7 @@ class Versement(models.Model):
 
     montant_verse = models.DecimalField(
         max_digits=14,
-        decimal_places=0,
+        decimal_places=2,
         validators=[MinValueValidator(1)]
     )
 
@@ -375,19 +462,19 @@ class Versement(models.Model):
         choices=MODE_PAIEMENT
     )
 
-    reference_paiement = models.CharField(
+    reference = models.CharField(
         max_length=100,
-        null=True,
-        blank=True
+        blank=True,
+        null=True
     )
 
-    lieupaiement = models.CharField(
+    lieu = models.CharField(
         max_length=150,
-        null=True,
-        blank=True
+        blank=True,
+        null=True
     )
 
-    observation = models.TextField(null=True, blank=True)
+    observation = models.TextField(blank=True, null=True)
 
     contrat = models.ForeignKey(
         Contrat,
@@ -411,13 +498,30 @@ class Versement(models.Model):
         related_name="versements"
     )
 
+    def clean(self):
+        if self.contrat_id and self.montant_verse:
+            deja_verse = self.contrat.cumul_versement
+
+            if self.pk:
+                ancien = Versement.objects.filter(
+                    pk=self.pk
+                ).first()
+
+                if ancien:
+                    deja_verse -= ancien.montant_verse
+
+            if deja_verse + self.montant_verse > self.contrat.montant_total:
+                raise ValidationError(
+                    "Le montant du versement dépasse le reste à payer."
+                )
+
     def __str__(self):
         return self.numversement
 
 
-# =====================================================
-# 9. LIVRAISON
-# =====================================================
+# ==========================================================
+# 11. LIVRAISON
+# ==========================================================
 
 class Livraison(models.Model):
 
@@ -433,7 +537,7 @@ class Livraison(models.Model):
         primary_key=True
     )
 
-    datelivraison = models.DateTimeField(auto_now_add=True)
+    datelivraison = models.DateField(auto_now_add=True)
 
     statut = models.CharField(
         max_length=30,
@@ -441,12 +545,16 @@ class Livraison(models.Model):
         default="EN_PREPARATION"
     )
 
-    adresse_livraison = models.TextField(
-        null=True,
-        blank=True
-    )
+    quantite_livree = models.PositiveIntegerField(default=0)
 
-    observation = models.TextField(null=True, blank=True)
+    adresse = models.TextField(blank=True, null=True)
+    observation = models.TextField(blank=True, null=True)
+
+    contrat = models.ForeignKey(
+        Contrat,
+        on_delete=models.PROTECT,
+        related_name="livraisons"
+    )
 
     utilisateur = models.ForeignKey(
         Utilisateur,
@@ -464,54 +572,42 @@ class Livraison(models.Model):
         related_name="livraisons"
     )
 
-    contrat = models.ForeignKey(
-        Contrat,
-        on_delete=models.PROTECT,
-        related_name="livraisons"
-    )
+    def clean(self):
+        if not self.contrat_id:
+            return
+
+        deja_livre = self.contrat.cumul_livraison
+
+        if self.pk:
+            ancienne = Livraison.objects.filter(
+                pk=self.pk,
+                statut="LIVREE"
+            ).first()
+
+            if ancienne:
+                deja_livre -= ancienne.quantite_livree
+
+        nouvelle_quantite = self.quantite_livree if self.statut == "LIVREE" else 0
+
+        if deja_livre + nouvelle_quantite > self.contrat.quantite:
+            raise ValidationError(
+                "La quantité livrée dépasse la quantité commandée."
+            )
 
     def __str__(self):
         return self.numlivraison
 
 
-# =====================================================
-# 10. LIGNE DE LIVRAISON
-# =====================================================
-
-class LigneLivraison(models.Model):
-
-    id_ligne_livraison = models.BigAutoField(primary_key=True)
-
-    livraison = models.ForeignKey(
-        Livraison,
-        on_delete=models.CASCADE,
-        related_name="lignes"
-    )
-
-    ligne_contrat = models.ForeignKey(
-        LigneContrat,
-        on_delete=models.PROTECT,
-        related_name="lignes_livraison"
-    )
-
-    quantitelivree = models.PositiveIntegerField(
-        validators=[MinValueValidator(1)]
-    )
-
-    def __str__(self):
-        return f"{self.livraison} - {self.ligne_contrat.produit}"
-
-
-# =====================================================
-# 11. BON DE LIVRAISON
-# =====================================================
+# ==========================================================
+# 12. BON DE LIVRAISON
+# ==========================================================
 
 class BonLivraison(models.Model):
 
     idbonlivre = models.BigAutoField(primary_key=True)
 
     numero_bon = models.CharField(
-        max_length=30,
+        max_length=50,
         unique=True
     )
 
@@ -523,75 +619,47 @@ class BonLivraison(models.Model):
         related_name="bon_livraison"
     )
 
-    observation = models.TextField(null=True, blank=True)
+    observation = models.TextField(blank=True, null=True)
 
     def __str__(self):
         return self.numero_bon
 
 
-# =====================================================
-# 12. MOUVEMENT DE STOCK
-# =====================================================
+# ==========================================================
+# 13. STOCK
+# Remplace complètement Stock
+# ==========================================================
 
-class MouvementStock(models.Model):
+class Stock(models.Model):
 
-    NATURE = [
-        ("ENTREE", "Entrée en stock"),
+    TYPE_STOCK = [
+        ("ENTREE", "Entrée de stock"),
         ("SORTIE", "Sortie de stock"),
-        ("AJUSTEMENT", "Ajustement de stock"),
     ]
 
-    SENS = [
-        ("ENTREE", "Entrée"),
-        ("SORTIE", "Sortie"),
-    ]
-
-    id_mouvement = models.BigAutoField(primary_key=True)
-
-    date_mouvement = models.DateTimeField(auto_now_add=True)
-
-    nature = models.CharField(
-        max_length=20,
-        choices=NATURE
+    numstock = models.CharField(
+        max_length=30,
+        primary_key=True
     )
 
-    sens = models.CharField(
+    date_stock = models.DateTimeField(auto_now_add=True)
+
+    type_stock = models.CharField(
         max_length=20,
-        choices=SENS
+        choices=TYPE_STOCK
     )
 
     quantite = models.PositiveIntegerField(
         validators=[MinValueValidator(1)]
     )
 
-    provenance = models.CharField(
-        max_length=150,
-        null=True,
-        blank=True
-    )
-
-    observation = models.TextField(null=True, blank=True)
+    motif = models.CharField(max_length=150)
+    observation = models.TextField(blank=True, null=True)
 
     produit = models.ForeignKey(
         Produit,
         on_delete=models.PROTECT,
-        related_name="mouvements_stock"
-    )
-
-    contrat = models.ForeignKey(
-        Contrat,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="mouvements_stock"
-    )
-
-    livraison = models.ForeignKey(
-        Livraison,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="mouvements_stock"
+        related_name="stocks"
     )
 
     utilisateur = models.ForeignKey(
@@ -599,8 +667,93 @@ class MouvementStock(models.Model):
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
-        related_name="mouvements_stock"
+        related_name="stocks"
     )
 
+    contrat = models.ForeignKey(
+        Contrat,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="stocks"
+    )
+
+    livraison = models.ForeignKey(
+        Livraison,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="stocks"
+    )
+
+    def save(self, *args, **kwargs):
+        with transaction.atomic():
+
+            ancien = None
+
+            if self.pk:
+                ancien = Stock.objects.select_for_update().filter(
+                    pk=self.pk
+                ).first()
+
+            # Annuler l'effet de l'ancien enregistrement
+            if ancien:
+                ancien_produit = Produit.objects.select_for_update().get(
+                    pk=ancien.produit_id
+                )
+
+                if ancien.type_stock == "ENTREE":
+                    ancien_produit.stockdisponible -= ancien.quantite
+                else:
+                    ancien_produit.stockdisponible += ancien.quantite
+
+                ancien_produit.save(
+                    update_fields=["stockdisponible"]
+                )
+
+            # Appliquer le nouvel enregistrement
+            produit = Produit.objects.select_for_update().get(
+                pk=self.produit_id
+            )
+
+            if self.type_stock == "ENTREE":
+                produit.stockdisponible += self.quantite
+
+            elif self.type_stock == "SORTIE":
+                if produit.stockdisponible < self.quantite:
+                    raise ValidationError(
+                        "Stock insuffisant pour effectuer cette sortie."
+                    )
+
+                produit.stockdisponible -= self.quantite
+
+            produit.save(update_fields=["stockdisponible"])
+
+            super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        with transaction.atomic():
+
+            produit = Produit.objects.select_for_update().get(
+                pk=self.produit_id
+            )
+
+            # Annuler l'effet de l'enregistrement supprimé
+            if self.type_stock == "ENTREE":
+                if produit.stockdisponible < self.quantite:
+                    raise ValidationError(
+                        "Impossible de supprimer cette entrée : "
+                        "le stock actuel est insuffisant."
+                    )
+
+                produit.stockdisponible -= self.quantite
+
+            else:
+                produit.stockdisponible += self.quantite
+
+            produit.save(update_fields=["stockdisponible"])
+
+            super().delete(*args, **kwargs)
+
     def __str__(self):
-        return f"{self.produit} - {self.nature} - {self.quantite}"
+        return self.numstock

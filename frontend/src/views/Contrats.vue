@@ -1,1420 +1,1364 @@
 
-<template>
-  <main class="produit-page">
-
-    <!-- EN-TÊTE -->
-    <header class="page-header">
-      <div>
-        <h1>Gestion des produits</h1>
-        <p>Gérez votre catalogue et suivez votre stock.</p>
-      </div>
-
-      <button class="btn-primary" @click="ouvrirAjout">
-        <span>＋</span> Ajouter un produit
-      </button>
-    </header>
-
-    <!-- STATISTIQUES -->
-    <section class="stats-grid">
-      <article class="stat-card">
-        <div class="stat-icon blue">▣</div>
-        <div>
-          <p>Total produits</p>
-          <h2>{{ produits.length }}</h2>
-        </div>
-      </article>
-
-      <article class="stat-card">
-        <div class="stat-icon green">✓</div>
-        <div>
-          <p>Produits actifs</p>
-          <h2>{{ produits.filter(p => p.actif).length }}</h2>
-        </div>
-      </article>
-
-      <article class="stat-card">
-        <div class="stat-icon orange">!</div>
-        <div>
-          <p>Stock faible</p>
-          <h2>{{ produits.filter(p => p.quantite <= p.seuil_alerte).length }}</h2>
-        </div>
-      </article>
-
-      <article class="stat-card">
-        <div class="stat-icon purple">▤</div>
-        <div>
-          <p>Quantité en stock</p>
-          <h2>{{ totalStock }}</h2>
-        </div>
-      </article>
-    </section>
-
-    <!-- BARRE DE RECHERCHE -->
-    <section class="products-container">
-
-      <div class="toolbar">
-        <div class="search-box">
-          <span>⌕</span>
-          <input
-            v-model="recherche"
-            type="search"
-            placeholder="Rechercher un produit..."
-          />
-        </div>
-
-        <select v-model="categorieFiltre" class="filter-select">
-          <option value="">Toutes les catégories</option>
-          <option
-            v-for="categorie in categories"
-            :key="categorie"
-            :value="categorie"
-          >
-            {{ categorie }}
-          </option>
-        </select>
-
-        <button class="btn-refresh" @click="chargerProduits">
-          ↻ Actualiser
-        </button>
-      </div>
-
-      <!-- MESSAGE -->
-      <div v-if="erreur" class="message error-message">
-        {{ erreur }}
-      </div>
-
-      <div v-if="succes" class="message success-message">
-        {{ succes }}
-      </div>
-
-      <!-- CHARGEMENT -->
-      <div v-if="chargement" class="loading">
-        Chargement des produits...
-      </div>
-
-      <!-- TABLEAU DESKTOP / TABLETTE -->
-      <div v-else-if="produitsFiltres.length" class="table-wrapper">
-        <table class="products-table">
-          <thead>
-            <tr>
-              <th>Produit</th>
-              <th>Référence</th>
-              <th>Catégorie</th>
-              <th>Prix vente</th>
-              <th>Quantité</th>
-              <th>Statut</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-
-          <tbody>
-            <tr v-for="produit in produitsFiltres" :key="produit.id">
-              <td>
-                <div class="product-info">
-                  <img
-                    v-if="produit.image"
-                    :src="imageUrl(produit.image)"
-                    alt="Produit"
-                    class="product-image"
-                  />
-                  <div v-else class="no-image">IMG</div>
-
-                  <div>
-                    <strong>{{ produit.nom }}</strong>
-                    <small>{{ produit.description || 'Aucune description' }}</small>
-                  </div>
-                </div>
-              </td>
-
-              <td>{{ produit.reference }}</td>
-              <td>{{ produit.categorie }}</td>
-              <td class="price">
-                {{ formaterPrix(produit.prix_vente) }}
-              </td>
-
-              <td>
-                <span
-                  class="stock-badge"
-                  :class="produit.quantite <= produit.seuil_alerte ? 'low-stock' : 'good-stock'"
-                >
-                  {{ produit.quantite }}
-                </span>
-              </td>
-
-              <td>
-                <span
-                  class="status-badge"
-                  :class="produit.actif ? 'active' : 'inactive'"
-                >
-                  {{ produit.actif ? 'Actif' : 'Inactif' }}
-                </span>
-              </td>
-
-              <td>
-                <div class="actions">
-                  <button
-                    class="action-btn edit"
-                    title="Modifier"
-                    @click="ouvrirModification(produit)"
-                  >
-                    ✎
-                  </button>
-
-                  <button
-                    class="action-btn delete"
-                    title="Supprimer"
-                    @click="supprimerProduit(produit)"
-                  >
-                    🗑
-                  </button>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <!-- CARTES MOBILE -->
-      <div v-if="!chargement && produitsFiltres.length" class="mobile-products">
-        <article
-          v-for="produit in produitsFiltres"
-          :key="produit.id"
-          class="mobile-product-card"
-        >
-          <div class="mobile-card-header">
-            <img
-              v-if="produit.image"
-              :src="imageUrl(produit.image)"
-              alt="Produit"
-            />
-            <div v-else class="no-image mobile-no-image">IMG</div>
-
-            <div class="mobile-product-title">
-              <h3>{{ produit.nom }}</h3>
-              <small>{{ produit.reference }}</small>
-              <span
-                class="status-badge"
-                :class="produit.actif ? 'active' : 'inactive'"
-              >
-                {{ produit.actif ? 'Actif' : 'Inactif' }}
-              </span>
-            </div>
-          </div>
-
-          <div class="mobile-product-details">
-            <div>
-              <span>Catégorie</span>
-              <strong>{{ produit.categorie }}</strong>
-            </div>
-
-            <div>
-              <span>Prix de vente</span>
-              <strong class="price">{{ formaterPrix(produit.prix_vente) }}</strong>
-            </div>
-
-            <div>
-              <span>Stock</span>
-              <strong
-                :class="produit.quantite <= produit.seuil_alerte ? 'text-danger' : ''"
-              >
-                {{ produit.quantite }}
-              </strong>
-            </div>
-          </div>
-
-          <div class="mobile-card-actions">
-            <button
-              class="btn-edit"
-              @click="ouvrirModification(produit)"
-            >
-              ✎ Modifier
-            </button>
-
-            <button
-              class="btn-delete"
-              @click="supprimerProduit(produit)"
-            >
-              🗑 Supprimer
-            </button>
-          </div>
-        </article>
-      </div>
-
-      <!-- AUCUN PRODUIT -->
-      <div
-        v-if="!chargement && produitsFiltres.length === 0"
-        class="empty-state"
-      >
-        <div class="empty-icon">▣</div>
-        <h3>Aucun produit trouvé</h3>
-        <p>Essayez une autre recherche ou ajoutez un nouveau produit.</p>
-      </div>
-
-    </section>
-
-    <!-- MODAL AJOUT / MODIFICATION -->
-    <div
-      v-if="modalOuverte"
-      class="modal-overlay"
-      @click.self="fermerModal"
-    >
-      <section class="product-modal">
-
-        <header class="modal-header">
-          <div>
-            <h2>{{ modeEdition ? 'Modifier le produit' : 'Ajouter un produit' }}</h2>
-            <p>Renseignez les informations du produit.</p>
-          </div>
-
-          <button class="close-btn" @click="fermerModal">×</button>
-        </header>
-
-        <form @submit.prevent="enregistrerProduit">
-
-          <div class="form-grid">
-
-            <div class="form-group full">
-              <label>Nom du produit *</label>
-              <input
-                v-model="form.nom"
-                type="text"
-                required
-                placeholder="Nom du produit"
-              />
-            </div>
-
-
-
-            <div class="form-group">
-              <label>Catégorie *</label>
-              <input
-                v-model="form.categorie"
-                type="text"
-                required
-                placeholder="Ex : Informatique"
-              />
-            </div>
-
-            <div class="form-group full">
-              <label>Description</label>
-              <textarea
-                v-model="form.description"
-                rows="3"
-                placeholder="Description du produit"
-              ></textarea>
-            </div>
-
-            <div class="form-group">
-              <label>Prix d'achat *</label>
-              <input
-                v-model.number="form.prix_achat"
-                type="number"
-                min="0"
-                step="0.01"
-                required
-              />
-            </div>
-
-            <div class="form-group">
-              <label>Prix de vente *</label>
-              <input
-                v-model.number="form.prix_vente"
-                type="number"
-                min="0"
-                step="0.01"
-                required
-              />
-            </div>
-
-            <div class="form-group">
-              <label>Quantité *</label>
-              <input
-                v-model.number="form.quantite"
-                type="number"
-                min="0"
-                required
-              />
-            </div>
-
-            <div class="form-group">
-              <label>Seuil d'alerte *</label>
-              <input
-                v-model.number="form.seuil_alerte"
-                type="number"
-                min="0"
-                required
-              />
-            </div>
-
-            <div class="form-group full">
-              <label>Image du produit</label>
-              <input
-                type="file"
-                accept="image/*"
-                @change="selectionnerImage"
-              />
-
-              <div v-if="imageApercu" class="image-preview">
-                <img :src="imageApercu" alt="Aperçu du produit" />
-                <button type="button" @click="retirerImage">
-                  Retirer l'image
-                </button>
-              </div>
-            </div>
-
-            <div class="form-group full checkbox-group">
-              <label>
-                <input v-model="form.actif" type="checkbox" />
-                Produit actif
-              </label>
-            </div>
-
-          </div>
-
-          <div class="modal-actions">
-            <button
-              type="button"
-              class="btn-cancel"
-              @click="fermerModal"
-            >
-              Annuler
-            </button>
-
-            <button
-              type="submit"
-              class="btn-primary"
-              :disabled="enregistrement"
-            >
-              {{ enregistrement ? 'Enregistrement...' : (modeEdition ? 'Enregistrer les modifications' : 'Ajouter le produit') }}
-            </button>
-          </div>
-
-        </form>
-      </section>
-    </div>
-
-  </main>
-</template>
-
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from "vue";
-import {
-  apiGet,
-  apiPostForm,
-  apiPut,
-  apiDelete,
-} from "@/utils/scripts/api";
+import { ref, computed, onMounted, watch } from 'vue'
+import { apiGet, apiPost } from '@/utils/scripts/api'
+import { utilisateur } from '@/utils/scripts/auth'
+import { useRoute } from 'vue-router'
+
+interface Client {
+    id: number
+    codeclient: string
+    nom_prenom: string
+    contact: string
+    region: string
+}
 
 interface Produit {
-  id: number;
-  nom: string;
-  reference: string;
-  description: string;
-  categorie: string;
-  prix_achat: string | number;
-  prix_vente: string | number;
-  quantite: number;
-  seuil_alerte: number;
-  image: string | null;
-  date_ajout?: string;
-  date_modification?: string;
-  actif: boolean;
+    id: number
+    codeproduit: string
+    designationprod: string
+    prix_unitaire_local: number
+    prix_unitaire_externe: number
+    stockdisponible: number
 }
 
-interface ProduitForm {
-  nom: string;
-  reference: string;
-  description: string;
-  categorie: string;
-  prix_achat: number;
-  prix_vente: number;
-  quantite: number;
-  seuil_alerte: number;
-  actif: boolean;
+interface Personnel {
+    id: number
+    matriculeperso: string
+    nom_prenom: string
+    fonction: string
+    actif: boolean
 }
 
-const produits = ref<Produit[]>([]);
-const chargement = ref(false);
-const enregistrement = ref(false);
-const modalOuverte = ref(false);
-const modeEdition = ref(false);
-
-const recherche = ref("");
-const categorieFiltre = ref("");
-
-const erreur = ref("");
-const succes = ref("");
-
-const produitId = ref<number | null>(null);
-const fichierImage = ref<File | null>(null);
-const imageApercu = ref("");
-
-const BACKEND_URL = "http://127.0.0.1:8000";
-
-const formulaireInitial = (): ProduitForm => ({
-  nom: "",
-  reference: "",
-  description: "",
-  categorie: "",
-  prix_achat: 0,
-  prix_vente: 0,
-  quantite: 0,
-  seuil_alerte: 5,
-  actif: true,
-});
-
-const form = ref<ProduitForm>(formulaireInitial());
-
-const categories = computed(() => {
-  return [...new Set(
-    produits.value
-      .map(p => p.categorie)
-      .filter(Boolean)
-  )].sort();
-});
-
-const totalStock = computed(() => {
-  return produits.value.reduce(
-    (total, produit) => total + Number(produit.quantite || 0),
-    0
-  );
-});
-
-const produitsFiltres = computed(() => {
-  const rechercheMin = recherche.value.toLowerCase().trim();
-
-  return produits.value.filter(produit => {
-    const correspondRecherche =
-      produit.nom.toLowerCase().includes(rechercheMin) ||
-      produit.reference.toLowerCase().includes(rechercheMin) ||
-      produit.categorie.toLowerCase().includes(rechercheMin);
-
-    const correspondCategorie =
-      !categorieFiltre.value ||
-      produit.categorie === categorieFiltre.value;
-
-    return correspondRecherche && correspondCategorie;
-  });
-});
-
-function imageUrl(image: string | null) {
-  if (!image) return "";
-
-  if (image.startsWith("http://") || image.startsWith("https://")) {
-    return image;
-  }
-
-  return `${BACKEND_URL}${image.startsWith("/") ? "" : "/"}${image}`;
+interface Contrat {
+    numcontrat?: string
 }
 
-function formaterPrix(prix: string | number) {
-  return Number(prix).toLocaleString("fr-FR", {
-    style: "currency",
-    currency: "XOF",
-    maximumFractionDigits: 0,
-  });
+interface FormulaireContrat {
+    numcontrat: string
+    datecontrat: string
+    typevente: string
+    modepaiement: string
+    client: string
+    produit: string
+    quantite: number
+    pourcentage_securite: number
+    volant_securite: number
+    remise: number
+    frais_timbre: number
+    date_rdv_livraison: string
+    observation: string
+    cdex: string
+    directeur_station: string
+    honore: boolean
 }
 
-function afficherSucces(message: string) {
-  succes.value = message;
-  erreur.value = "";
+const route = useRoute()
 
-  window.setTimeout(() => {
-    succes.value = "";
-  }, 3500);
+const clients = ref<Client[]>([])
+const produits = ref<Produit[]>([])
+const personnels = ref<Personnel[]>([])
+const contrats = ref<Contrat[]>([])
+
+const chargement = ref(false)
+const enregistrement = ref(false)
+
+const erreur = ref('')
+const succes = ref('')
+
+const cumulVersement = ref(0)
+const cumulLivraison = ref(0)
+
+/* FORMULAIRE */
+const formulaire = ref<FormulaireContrat>({
+    numcontrat: 'CONT-000001',
+    datecontrat: new Date().toISOString().slice(0, 10),
+
+    typevente: 'LOCAL',
+    modepaiement: 'ESPECES',
+
+    client: '',
+    produit: '',
+
+    quantite: 1,
+
+    pourcentage_securite: 0,
+    volant_securite: 0,
+
+    remise: 0,
+    frais_timbre: 0,
+
+    date_rdv_livraison: '',
+    observation: '',
+
+    cdex: '',
+    directeur_station: '',
+
+    honore: false
+})
+
+/* UTILISATEUR CONNECTÉ */
+const commisVente = computed(() => {
+    const u = utilisateur.value
+
+    if (!u) return 'Utilisateur non identifié'
+
+    return `${u.first_name ?? ''} ${u.last_name ?? ''}`.trim()
+        || u.username
+})
+
+/* CLIENT SÉLECTIONNÉ */
+const clientSelectionne = computed(() => {
+    return clients.value.find(
+        client => client.codeclient === formulaire.value.client
+    )
+})
+
+/* PRODUIT SÉLECTIONNÉ */
+const produitSelectionne = computed(() => {
+    return produits.value.find(
+        produit => produit.codeproduit === formulaire.value.produit
+    )
+})
+
+/* CDEX SÉLECTIONNÉ */
+const cdexSelectionne = computed(() => {
+    return personnels.value.find(
+        personnel => String(personnel.id) === formulaire.value.cdex
+    )
+})
+
+/* DIRECTEUR SÉLECTIONNÉ */
+const directeurSelectionne = computed(() => {
+    return personnels.value.find(
+        personnel =>
+            String(personnel.id) === formulaire.value.directeur_station
+    )
+})
+
+/* PRIX UNITAIRE SELON LE TYPE DE VENTE */
+const prixUnitaire = computed(() => {
+    const produit = produitSelectionne.value
+
+    if (!produit) return 0
+
+    return formulaire.value.typevente === 'LOCAL'
+        ? Number(produit.prix_unitaire_local)
+        : Number(produit.prix_unitaire_externe)
+})
+
+/* MONTANT HORS TAXE */
+const montantHT = computed(() => {
+    return prixUnitaire.value * Number(formulaire.value.quantite || 0)
+})
+
+/* VOLANT DE SÉCURITÉ */
+watch(
+    () => formulaire.value.pourcentage_securite,
+    valeur => {
+        formulaire.value.volant_securite = Number(valeur) * 2
+    },
+    { immediate: true }
+)
+
+/* MONTANT DE LA REMISE */
+const montantRemise = computed(() => {
+    return montantHT.value
+        * formulaire.value.volant_securite
+        / 100
+})
+
+/* FRAIS DE TIMBRE */
+watch(
+    () => formulaire.value.modepaiement,
+    mode => {
+        if (mode !== 'ESPECES') {
+            formulaire.value.frais_timbre = 0
+        }
+    }
+)
+
+/* MONTANT TOTAL */
+const montantTotal = computed(() => {
+    return montantHT.value
+        - montantRemise.value
+        + Number(formulaire.value.frais_timbre || 0)
+})
+
+/* RESTE À PAYER */
+const resteAPayer = computed(() => {
+    return Math.max(0, montantTotal.value - cumulVersement.value)
+})
+
+/* RESTE À LIVRER */
+const resteALivrer = computed(() => {
+    return Math.max(
+        0,
+        Number(formulaire.value.quantite) - cumulLivraison.value
+    )
+})
+
+/* FORMAT MONÉTAIRE */
+function monnaie(valeur: number): string {
+    return new Intl.NumberFormat('fr-FR', {
+        style: 'decimal',
+        maximumFractionDigits: 0
+    }).format(Number(valeur || 0)) + ' FCFA'
 }
 
-async function chargerProduits() {
-  chargement.value = true;
-  erreur.value = "";
+/* EXTRACTION DES LISTES DE L'API */
+function extraireListe<T>(reponse: unknown): T[] {
+    if (Array.isArray(reponse)) {
+        return reponse as T[]
+    }
 
-  try {
-    const resultat = await apiGet<Produit[]>("/produits/");
-    produits.value = resultat;
-  } catch (e) {
-    erreur.value = e instanceof Error
-      ? e.message
-      : "Impossible de charger les produits.";
-  } finally {
-    chargement.value = false;
-  }
+    if (reponse && typeof reponse === 'object') {
+        const objet = reponse as Record<string, unknown>
+
+        if (Array.isArray(objet.results)) {
+            return objet.results as T[]
+        }
+
+        if (Array.isArray(objet.data)) {
+            return objet.data as T[]
+        }
+    }
+
+    return []
 }
 
-function ouvrirAjout() {
-  modeEdition.value = false;
-  produitId.value = null;
-  form.value = formulaireInitial();
-  fichierImage.value = null;
-  imageApercu.value = "";
-  erreur.value = "";
-  modalOuverte.value = true;
+/* GÉNÉRATION DU NUMÉRO DE CONTRAT */
+function genererNumeroContrat() {
+    let maximum = 0
+
+    contrats.value.forEach(contrat => {
+        const correspondance = contrat.numcontrat?.match(/^CONT-(\d+)$/)
+
+        if (correspondance) {
+            maximum = Math.max(maximum, Number(correspondance[1]))
+        }
+    })
+
+    formulaire.value.numcontrat =
+        `CONT-${String(maximum + 1).padStart(6, '0')}`
 }
 
-function ouvrirModification(produit: Produit) {
-  modeEdition.value = true;
-  produitId.value = produit.id;
+/* CHARGEMENT DES DONNÉES */
+async function chargerDonnees(): Promise<boolean> {
+    chargement.value = true
+    erreur.value = ''
 
-  form.value = {
-    nom: produit.nom,
-    reference: produit.reference,
-    description: produit.description || "",
-    categorie: produit.categorie,
-    prix_achat: Number(produit.prix_achat),
-    prix_vente: Number(produit.prix_vente),
-    quantite: Number(produit.quantite),
-    seuil_alerte: Number(produit.seuil_alerte),
-    actif: produit.actif,
-  };
+    try {
+        const [
+            clientsData,
+            produitsData,
+            personnelsData,
+            contratsData
+        ] = await Promise.all([
+            apiGet<unknown>('/clients/'),
+            apiGet<unknown>('/produits/'),
+            apiGet<unknown>('/personnels/'),
+            apiGet<unknown>('/contrats/')
+        ])
 
-  fichierImage.value = null;
-  imageApercu.value = produit.image ? imageUrl(produit.image) : "";
-  erreur.value = "";
-  modalOuverte.value = true;
+        clients.value = extraireListe<Client>(clientsData)
+
+        produits.value = extraireListe<Produit>(produitsData)
+
+        personnels.value = extraireListe<Personnel>(personnelsData)
+            .filter(personnel => personnel.actif)
+
+        contrats.value = extraireListe<Contrat>(contratsData)
+
+        genererNumeroContrat()
+
+        return true
+
+    } catch (e) {
+        console.error('ERREUR CHARGEMENT :', e)
+
+        erreur.value = e instanceof Error
+            ? e.message
+            : 'Impossible de charger les clients, produits et personnels. Vérifiez les API.'
+
+        return false
+
+    } finally {
+        chargement.value = false
+    }
 }
 
-function selectionnerImage(event: Event) {
-  const cible = event.target as HTMLInputElement;
-  const fichier = cible.files?.[0];
+/* RÉCUPÉRATION DU CLIENT TRANSMIS PAR LA PAGE CLIENTS */
+async function chargerClientTransmis() {
+    const codeClient = route.query.client
 
-  if (!fichier) return;
+    if (!codeClient || typeof codeClient !== 'string') {
+        return
+    }
 
-  if (!fichier.type.startsWith("image/")) {
-    erreur.value = "Veuillez sélectionner un fichier image valide.";
-    cible.value = "";
-    return;
-  }
+    const clientTrouve = clients.value.find(
+        client => client.codeclient === codeClient
+    )
 
-  if (imageApercu.value.startsWith("blob:")) {
-    URL.revokeObjectURL(imageApercu.value);
-  }
+    if (!clientTrouve) {
+        erreur.value = 'Le client transmis est introuvable.'
+        return
+    }
 
-  fichierImage.value = fichier;
-  imageApercu.value = URL.createObjectURL(fichier);
-  erreur.value = "";
+    formulaire.value.client = clientTrouve.codeclient
+
+    succes.value =
+        `Le client ${clientTrouve.nom_prenom} a été automatiquement sélectionné.`
 }
 
-function retirerImage() {
-  if (imageApercu.value.startsWith("blob:")) {
-    URL.revokeObjectURL(imageApercu.value);
-  }
+/* VÉRIFICATION DU STOCK */
+const stockInsuffisant = computed(() => {
+    const produit = produitSelectionne.value
 
-  fichierImage.value = null;
-  imageApercu.value = "";
+    if (!produit) return false
+
+    return Number(formulaire.value.quantite)
+        > Number(produit.stockdisponible)
+})
+
+/* RÉINITIALISATION DE LA QUANTITÉ LORS DU CHANGEMENT DE PRODUIT */
+watch(
+    () => formulaire.value.produit,
+    () => {
+        formulaire.value.quantite = 1
+    }
+)
+
+/* VÉRIFICATION DES DONNÉES AVANT ENREGISTREMENT */
+function validerFormulaire(): boolean {
+    if (!clientSelectionne.value) {
+        erreur.value = 'Veuillez sélectionner un client.'
+        return false
+    }
+
+    if (!produitSelectionne.value) {
+        erreur.value = 'Veuillez sélectionner un produit.'
+        return false
+    }
+
+    if (
+        !Number.isInteger(Number(formulaire.value.quantite))
+        || Number(formulaire.value.quantite) <= 0
+    ) {
+        erreur.value = 'La quantité doit être un nombre entier supérieur à zéro.'
+        return false
+    }
+
+    if (stockInsuffisant.value) {
+        erreur.value = 'La quantité demandée dépasse le stock disponible.'
+        return false
+    }
+
+    if (!formulaire.value.cdex) {
+        erreur.value = 'Veuillez sélectionner le CDEX.'
+        return false
+    }
+
+    if (!formulaire.value.directeur_station) {
+        erreur.value = 'Veuillez sélectionner le directeur de station.'
+        return false
+    }
+
+    if (!formulaire.value.date_rdv_livraison) {
+        erreur.value = 'Veuillez renseigner la date du rendez-vous de livraison.'
+        return false
+    }
+
+    if (formulaire.value.pourcentage_securite < 0 ||
+        formulaire.value.pourcentage_securite > 5) {
+        erreur.value = 'Le pourcentage de sécurité doit être compris entre 0 et 5.'
+        return false
+    }
+
+    if (
+        formulaire.value.modepaiement === 'ESPECES'
+        && Number(formulaire.value.frais_timbre) < 0
+    ) {
+        erreur.value = 'Les frais de timbre ne peuvent pas être négatifs.'
+        return false
+    }
+
+    return true
 }
 
-function fermerModal() {
-  modalOuverte.value = false;
+/* EXTRACTION DES ERREURS API */
+function messageErreurApi(e: unknown): string {
+    if (e instanceof Error) {
+        return e.message
+    }
 
-  if (imageApercu.value.startsWith("blob:")) {
-    URL.revokeObjectURL(imageApercu.value);
-  }
+    if (e && typeof e === 'object') {
+        const objet = e as Record<string, unknown>
 
-  fichierImage.value = null;
-  imageApercu.value = "";
+        if (objet.response && typeof objet.response === 'object') {
+            const reponse = objet.response as Record<string, unknown>
+            const donnees = reponse.data
+
+            if (donnees && typeof donnees === 'object') {
+                return JSON.stringify(donnees, null, 2)
+            }
+        }
+    }
+
+    return 'Une erreur est survenue lors de la création du contrat.'
 }
 
-async function enregistrerProduit() {
-  if (enregistrement.value) return;
+/* ENREGISTREMENT DU CONTRAT */
+async function enregistrerContrat() {
+    erreur.value = ''
+    succes.value = ''
 
-  erreur.value = "";
+    if (!validerFormulaire()) {
+        return
+    }
 
-  const donnees = new FormData();
+    enregistrement.value = true
 
-  donnees.append("nom", form.value.nom);
-  donnees.append("reference", form.value.reference);
-  donnees.append("description", form.value.description);
-  donnees.append("categorie", form.value.categorie);
-  donnees.append("prix_achat", String(form.value.prix_achat));
-  donnees.append("prix_vente", String(form.value.prix_vente));
-  donnees.append("quantite", String(form.value.quantite));
-  donnees.append("seuil_alerte", String(form.value.seuil_alerte));
-  donnees.append("actif", String(form.value.actif));
+    try {
+        /*
+         * Les champs calculés par Django ne sont pas envoyés :
+         * datecontrat, volant_securite, remise,
+         * montant_total, honore et utilisateur.
+         */
 
-  if (fichierImage.value) {
-    donnees.append("image", fichierImage.value);
-  }
+        const donnees = {
+            numcontrat: formulaire.value.numcontrat,
 
-  enregistrement.value = true;
+            typevente: formulaire.value.typevente,
+            modepaiement: formulaire.value.modepaiement,
 
-  try {
-    if (modeEdition.value && produitId.value !== null) {
-      await apiPut(
-        `/modifier_produit/${produitId.value}/`,
-        donnees
-      );
+            client: clientSelectionne.value!.id,
+            produit: produitSelectionne.value!.id,
 
-      afficherSucces("Produit modifié avec succès.");
-    } else {
-  await apiPostForm(
-    "/ajouter_produit/",
-    donnees
-  );
+            quantite: Number(formulaire.value.quantite),
+            prix_unitaire: prixUnitaire.value,
 
-  afficherSucces("Produit ajouté avec succès.");
+            pourcentage_securite: Number(
+                formulaire.value.pourcentage_securite
+            ),
+
+            frais_timbre: Number(
+                formulaire.value.frais_timbre
+            ),
+
+            date_rdv_livraison:
+                formulaire.value.date_rdv_livraison,
+
+            observation:
+                formulaire.value.observation.trim(),
+
+            cdex: Number(formulaire.value.cdex),
+
+            directeur_station:
+                Number(formulaire.value.directeur_station)
+        }
+
+        console.log('DONNÉES DU CONTRAT :', donnees)
+
+        /* ENVOI À DJANGO */
+        await apiPost('/contrats/', donnees)
+
+        succes.value = 'Contrat enregistré avec succès.'
+
+        /* ACTUALISATION DES DONNÉES */
+        const rechargementReussi = await chargerDonnees()
+
+        if (rechargementReussi) {
+            reinitialiserFormulaire()
+        }
+
+    } catch (e) {
+        console.error('ERREUR CONTRAT :', e)
+
+        erreur.value = messageErreurApi(e)
+
+    } finally {
+        enregistrement.value = false
+    }
 }
 
-    fermerModal();
-    await chargerProduits();
+/* RÉINITIALISATION DU FORMULAIRE */
+function reinitialiserFormulaire() {
+    const prochainNumero = formulaire.value.numcontrat
 
-  } catch (e) {
-    erreur.value = e instanceof Error
-      ? e.message
-      : "Une erreur est survenue lors de l'enregistrement.";
-  } finally {
-    enregistrement.value = false;
-  }
+    formulaire.value = {
+        numcontrat: prochainNumero,
+        datecontrat: new Date().toISOString().slice(0, 10),
+
+        typevente: 'LOCAL',
+        modepaiement: 'ESPECES',
+
+        client: '',
+        produit: '',
+
+        quantite: 1,
+
+        pourcentage_securite: 0,
+        volant_securite: 0,
+
+        remise: 0,
+        frais_timbre: 0,
+
+        date_rdv_livraison: '',
+        observation: '',
+
+        cdex: '',
+        directeur_station: '',
+
+        honore: false
+    }
+
+    cumulVersement.value = 0
+    cumulLivraison.value = 0
+
+    erreur.value = ''
+    succes.value = ''
 }
 
-async function supprimerProduit(produit: Produit) {
-  const confirmation = window.confirm(
-    `Voulez-vous vraiment supprimer le produit "${produit.nom}" ?`
-  );
+/* INITIALISATION */
+onMounted(async () => {
+    const chargementReussi = await chargerDonnees()
 
-  if (!confirmation) return;
-
-  erreur.value = "";
-
-  try {
-    await apiDelete(`/supprimer_produit/${produit.id}/`);
-
-    produits.value = produits.value.filter(
-      p => p.id !== produit.id
-    );
-
-    afficherSucces("Produit supprimé avec succès.");
-
-  } catch (e) {
-    erreur.value = e instanceof Error
-      ? e.message
-      : "Impossible de supprimer ce produit.";
-  }
-}
-
-onMounted(chargerProduits);
-
-onBeforeUnmount(() => {
-  if (imageApercu.value.startsWith("blob:")) {
-    URL.revokeObjectURL(imageApercu.value);
-  }
-});
+    if (chargementReussi) {
+        await chargerClientTransmis()
+    }
+})
 </script>
+
+<template>
+    <div class="page-contrat">
+
+        <!-- EN-TÊTE -->
+        <div class="page-header">
+            <div>
+                <h1>Gestion des contrats</h1>
+                <p>Enregistrement et suivi des contrats de vente</p>
+            </div>
+
+            <div class="numero-contrat">
+                <span>Numéro du contrat</span>
+                <strong>{{ formulaire.numcontrat }}</strong>
+            </div>
+        </div>
+
+        <!-- ALERTES -->
+        <div v-if="erreur" class="message erreur">
+            <span>⚠️</span>
+            <pre>{{ erreur }}</pre>
+            <button type="button" @click="erreur = ''">×</button>
+        </div>
+
+        <div v-if="succes" class="message succes">
+            <span>✓</span>
+            {{ succes }}
+            <button type="button" @click="succes = ''">×</button>
+        </div>
+
+        <div v-if="chargement" class="chargement">
+            Chargement des données...
+        </div>
+
+        <form v-else @submit.prevent="enregistrerContrat">
+
+            <!-- INFORMATIONS GÉNÉRALES -->
+            <section class="card">
+                <div class="section-title">
+                    <span class="section-icon">📄</span>
+                    <div>
+                        <h2>Informations générales</h2>
+                        <p>Identification du contrat</p>
+                    </div>
+                </div>
+
+                <div class="form-grid three-columns">
+                    <div class="field">
+                        <label>Numéro du contrat</label>
+                        <input
+                            type="text"
+                            v-model="formulaire.numcontrat"
+                            readonly
+                        >
+                    </div>
+
+                    <div class="field">
+                        <label>Date du contrat</label>
+                        <input
+                            type="date"
+                            v-model="formulaire.datecontrat"
+                            readonly
+                        >
+                    </div>
+
+                    <div class="field">
+                        <label>Type de vente *</label>
+                        <select v-model="formulaire.typevente">
+                            <option value="LOCAL">Vente locale</option>
+                            <option value="EXTERNE">Vente externe</option>
+                        </select>
+                    </div>
+                </div>
+            </section>
+
+            <!-- INFORMATIONS CLIENT -->
+            <section class="card">
+                <div class="section-title">
+                    <span class="section-icon">👤</span>
+                    <div>
+                        <h2>Informations du client</h2>
+                        <p>Sélectionner le client concerné</p>
+                    </div>
+                </div>
+
+                <div class="form-grid">
+                    <div class="field">
+                        <label>Code du client *</label>
+                        <select v-model="formulaire.client">
+                            <option value="">Sélectionner un client</option>
+                            <option
+                                v-for="client in clients"
+                                :key="client.id"
+                                :value="client.codeclient"
+                            >
+                                {{ client.codeclient }}
+                            </option>
+                        </select>
+                    </div>
+
+                    <div class="field">
+                        <label>Nom et prénom</label>
+                        <input
+                            type="text"
+                            :value="clientSelectionne?.nom_prenom || ''"
+                            readonly
+                            placeholder="Nom du client"
+                        >
+                    </div>
+
+                    <div class="field">
+                        <label>Contact</label>
+                        <input
+                            type="text"
+                            :value="clientSelectionne?.contact || ''"
+                            readonly
+                            placeholder="Contact du client"
+                        >
+                    </div>
+
+                    <div class="field">
+                        <label>Région</label>
+                        <input
+                            type="text"
+                            :value="clientSelectionne?.region || ''"
+                            readonly
+                            placeholder="Région du client"
+                        >
+                    </div>
+                </div>
+            </section>
+
+            <!-- INFORMATIONS PRODUIT -->
+            <section class="card">
+                <div class="section-title">
+                    <span class="section-icon">📦</span>
+                    <div>
+                        <h2>Informations du produit</h2>
+                        <p>Produit commandé et disponibilité</p>
+                    </div>
+                </div>
+
+                <div class="form-grid">
+                    <div class="field">
+                        <label>Code du produit *</label>
+                        <select v-model="formulaire.produit">
+                            <option value="">Sélectionner un produit</option>
+                            <option
+                                v-for="produit in produits"
+                                :key="produit.id"
+                                :value="produit.codeproduit"
+                            >
+                                {{ produit.codeproduit }}
+                            </option>
+                        </select>
+                    </div>
+
+                    <div class="field">
+                        <label>Désignation du produit</label>
+                        <input
+                            type="text"
+                            :value="produitSelectionne?.designationprod || ''"
+                            readonly
+                            placeholder="Nom du produit"
+                        >
+                    </div>
+
+                    <div class="field">
+                        <label>Stock disponible</label>
+                        <input
+                            type="text"
+                            :value="produitSelectionne?.stockdisponible ?? ''"
+                            readonly
+                            placeholder="Stock disponible"
+                        >
+                    </div>
+
+                    <div class="field">
+                        <label>Prix unitaire local</label>
+                        <input
+                            type="text"
+                            :value="produitSelectionne
+                                ? monnaie(Number(produitSelectionne.prix_unitaire_local))
+                                : ''"
+                            readonly
+                        >
+                    </div>
+
+                    <div class="field">
+                        <label>Prix unitaire externe</label>
+                        <input
+                            type="text"
+                            :value="produitSelectionne
+                                ? monnaie(Number(produitSelectionne.prix_unitaire_externe))
+                                : ''"
+                            readonly
+                        >
+                    </div>
+
+                    <div class="field">
+                        <label>Prix unitaire appliqué</label>
+                        <input
+                            type="text"
+                            :value="monnaie(prixUnitaire)"
+                            readonly
+                        >
+                    </div>
+
+                    <div class="field">
+                        <label>Quantité commandée *</label>
+                        <input
+                            type="number"
+                            v-model.number="formulaire.quantite"
+                            min="1"
+                            step="1"
+                            required
+                        >
+
+                        <small
+                            v-if="stockInsuffisant"
+                            class="erreur-texte"
+                        >
+                            Stock insuffisant !
+                        </small>
+                    </div>
+                </div>
+            </section>
+
+            <!-- CALCULS FINANCIERS -->
+            <section class="card">
+                <div class="section-title">
+                    <span class="section-icon">💰</span>
+                    <div>
+                        <h2>Informations financières</h2>
+                        <p>Calcul automatique du montant du contrat</p>
+                    </div>
+                </div>
+
+                <div class="form-grid three-columns">
+                    <div class="field">
+                        <label>Pourcentage du volant de sécurité (%)</label>
+                        <div class="range-container">
+                            <input
+                                type="range"
+                                v-model.number="formulaire.pourcentage_securite"
+                                min="0"
+                                max="5"
+                                step="1"
+                            >
+                            <strong>
+                                {{ formulaire.pourcentage_securite }} %
+                            </strong>
+                        </div>
+                    </div>
+
+                    <div class="field">
+                        <label>Volant de sécurité (%)</label>
+                        <input
+                            type="text"
+                            :value="formulaire.volant_securite + ' %'"
+                            readonly
+                        >
+                    </div>
+
+                    <div class="field">
+                        <label>Montant HT</label>
+                        <input
+                            type="text"
+                            :value="monnaie(montantHT)"
+                            readonly
+                        >
+                    </div>
+
+                    <div class="field">
+                        <label>Remise</label>
+                        <input
+                            type="text"
+                            :value="monnaie(montantRemise)"
+                            readonly
+                        >
+                    </div>
+
+                    <div class="field">
+                        <label>Mode de paiement *</label>
+                        <select v-model="formulaire.modepaiement">
+                            <option value="ESPECES">Espèces</option>
+                            <option value="CHEQUE">Chèque</option>
+                            <option value="VIREMENT">Virement bancaire</option>
+                            <option value="MOBILE_MONEY">Mobile Money</option>
+                            <option value="WAVE">Wave</option>
+                        </select>
+                    </div>
+
+                    <div class="field">
+                        <label>Frais de timbre</label>
+                        <input
+                            type="number"
+                            v-model.number="formulaire.frais_timbre"
+                            min="0"
+                            step="1"
+                            :disabled="formulaire.modepaiement !== 'ESPECES'"
+                            :placeholder="
+                                formulaire.modepaiement === 'ESPECES'
+                                    ? 'Montant du timbre'
+                                    : 'Non applicable'
+                            "
+                        >
+                    </div>
+                </div>
+
+                <div class="total-box">
+                    <div>
+                        <span>Valeur du contrat / Montant total</span>
+                        <strong>{{ monnaie(montantTotal) }}</strong>
+                    </div>
+                </div>
+            </section>
+
+            <!-- SUIVI DU CONTRAT -->
+            <section class="card">
+                <div class="section-title">
+                    <span class="section-icon">📊</span>
+                    <div>
+                        <h2>Suivi du contrat</h2>
+                        <p>Situation des paiements et livraisons</p>
+                    </div>
+                </div>
+
+                <div class="form-grid">
+                    <div class="field">
+                        <label>Cumul des versements</label>
+                        <input
+                            type="text"
+                            :value="monnaie(cumulVersement)"
+                            readonly
+                        >
+                    </div>
+
+                    <div class="field">
+                        <label>Reste à payer</label>
+                        <input
+                            type="text"
+                            :value="monnaie(resteAPayer)"
+                            readonly
+                        >
+                    </div>
+
+                    <div class="field">
+                        <label>Cumul des livraisons</label>
+                        <input
+                            type="number"
+                            :value="cumulLivraison"
+                            readonly
+                        >
+                    </div>
+
+                    <div class="field">
+                        <label>Reste à livrer</label>
+                        <input
+                            type="number"
+                            :value="resteALivrer"
+                            readonly
+                        >
+                    </div>
+
+                    <div class="field">
+                        <label>Date du rendez-vous de livraison *</label>
+                        <input
+                            type="date"
+                            v-model="formulaire.date_rdv_livraison"
+                            required
+                        >
+                    </div>
+
+                    <div class="field checkbox-field">
+                        <label>Contrat honoré</label>
+                        <label class="checkbox-label">
+                            <input
+                                type="checkbox"
+                                v-model="formulaire.honore"
+                                disabled
+                            >
+                            <span>Oui</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="field observation">
+                    <label>Observation</label>
+                    <textarea
+                        v-model="formulaire.observation"
+                        rows="3"
+                        placeholder="Ajouter une observation concernant le contrat..."
+                    ></textarea>
+                </div>
+            </section>
+
+            <!-- RESPONSABLES -->
+            <section class="card">
+                <div class="section-title">
+                    <span class="section-icon">👥</span>
+                    <div>
+                        <h2>Responsables du contrat</h2>
+                        <p>Personnel chargé du suivi du contrat</p>
+                    </div>
+                </div>
+
+                <div class="form-grid">
+                    <div class="field">
+                        <label>CDEX *</label>
+                        <select v-model="formulaire.cdex">
+                            <option value="">Sélectionner le CDEX</option>
+                            <option
+                                v-for="personnel in personnels"
+                                :key="personnel.id"
+                                :value="String(personnel.id)"
+                            >
+                                {{ personnel.nom_prenom }}
+                            </option>
+                        </select>
+
+                        <small v-if="cdexSelectionne">
+                            {{ cdexSelectionne.fonction }}
+                        </small>
+                    </div>
+
+                    <div class="field">
+                        <label>Directeur de station *</label>
+                        <select v-model="formulaire.directeur_station">
+                            <option value="">
+                                Sélectionner le directeur
+                            </option>
+                            <option
+                                v-for="personnel in personnels"
+                                :key="personnel.id"
+                                :value="String(personnel.id)"
+                            >
+                                {{ personnel.nom_prenom }}
+                            </option>
+                        </select>
+
+                        <small v-if="directeurSelectionne">
+                            {{ directeurSelectionne.fonction }}
+                        </small>
+                    </div>
+
+                    <div class="field">
+                        <label>Commis de vente</label>
+                        <input
+                            type="text"
+                            :value="commisVente"
+                            readonly
+                        >
+                    </div>
+                </div>
+            </section>
+
+            <!-- BOUTONS -->
+            <div class="actions">
+                <button
+                    type="button"
+                    class="btn-annuler"
+                    :disabled="enregistrement"
+                    @click="reinitialiserFormulaire"
+                >
+                    Réinitialiser
+                </button>
+
+                <button
+                    type="submit"
+                    class="btn-enregistrer"
+                    :disabled="enregistrement || stockInsuffisant"
+                >
+                    <span v-if="enregistrement">
+                        Enregistrement...
+                    </span>
+
+                    <span v-else>
+                        ✓ Enregistrer le contrat
+                    </span>
+                </button>
+            </div>
+
+        </form>
+    </div>
+</template>
 
 <style scoped>
 * {
-  box-sizing: border-box;
+    box-sizing: border-box;
 }
 
-.produit-page {
-  width: 100%;
-  min-width: 0;
-  padding: 25px;
-  color: #202938;
-  background: #f5f7fb;
-  min-height: 100vh;
+.page-contrat {
+    padding: 25px;
+    color: #24372b;
+    min-height: 100vh;
+    background: #edf4ee;
+    font-family: Roboto, Arial, sans-serif;
 }
 
 .page-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  margin-bottom: 25px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 20px;
+    margin-bottom: 25px;
 }
 
 .page-header h1 {
-  font-size: 25px;
-  margin: 0 0 7px;
-  font-weight: 700;
+    font-size: 25px;
+    color: #176b3a;
+    margin-bottom: 7px;
 }
 
 .page-header p {
-  margin: 0;
-  color: #87909e;
-  font-size: 14px;
+    color: #718276;
+    font-size: 13px;
 }
 
-.btn-primary {
-  border: none;
-  background: #168b55;
-  color: white;
-  padding: 12px 18px;
-  border-radius: 8px;
-  cursor: pointer;
-  font-weight: 600;
-  transition: 0.2s;
+.numero-contrat {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    background: white;
+    padding: 15px 20px;
+    border-radius: 10px;
+    border: 1px solid #d7e6da;
 }
 
-.btn-primary:hover {
-  background: #107246;
+.numero-contrat span {
+    font-size: 11px;
+    color: #718276;
 }
 
-.btn-primary:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
+.numero-contrat strong {
+    font-size: 19px;
+    color: #176b3a;
 }
 
-.btn-primary span {
-  font-size: 19px;
-  margin-right: 5px;
+.card {
+    background: white;
+    padding: 24px;
+    border-radius: 12px;
+    margin-bottom: 20px;
+    border: 1px solid #e0eae2;
+    box-shadow: 0 3px 12px rgba(25, 70, 40, .04);
 }
 
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 18px;
-  margin-bottom: 25px;
+.section-title {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    margin-bottom: 24px;
+    padding-bottom: 15px;
+    border-bottom: 1px solid #edf1ed;
 }
 
-.stat-card {
-  background: white;
-  border: 1px solid #edf0f5;
-  border-radius: 12px;
-  padding: 20px;
-  display: flex;
-  align-items: center;
-  gap: 15px;
-  min-width: 0;
+.section-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 10px;
+    background: #e7f5eb;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
 }
 
-.stat-icon {
-  width: 45px;
-  height: 45px;
-  border-radius: 10px;
-  display: grid;
-  place-items: center;
-  font-size: 21px;
-  font-weight: bold;
-  flex-shrink: 0;
+.section-title h2 {
+    font-size: 16px;
+    color: #176b3a;
+    margin-bottom: 4px;
 }
 
-.blue {
-  background: #e9f1ff;
-  color: #3278d5;
-}
-
-.green {
-  background: #e4f8ee;
-  color: #168b55;
-}
-
-.orange {
-  background: #fff2df;
-  color: #e69a27;
-}
-
-.purple {
-  background: #f0eaff;
-  color: #8457d6;
-}
-
-.stat-card p {
-  color: #87909e;
-  font-size: 13px;
-  margin: 0 0 7px;
-}
-
-.stat-card h2 {
-  font-size: 23px;
-  margin: 0;
-}
-
-.products-container {
-  background: white;
-  border-radius: 12px;
-  padding: 20px;
-  border: 1px solid #edf0f5;
-  min-width: 0;
-}
-
-.toolbar {
-  display: flex;
-  gap: 12px;
-  margin-bottom: 20px;
-}
-
-.search-box {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  border: 1px solid #e4e8ef;
-  border-radius: 8px;
-  padding: 0 13px;
-  flex: 1;
-  min-width: 150px;
-}
-
-.search-box span {
-  color: #8993a3;
-  font-size: 22px;
-}
-
-.search-box input {
-  width: 100%;
-  border: none;
-  outline: none;
-  padding: 12px 0;
-  font-size: 14px;
-  background: transparent;
-}
-
-.filter-select {
-  min-width: 190px;
-  border: 1px solid #e4e8ef;
-  border-radius: 8px;
-  padding: 0 12px;
-  outline: none;
-  background: white;
-  color: #384354;
-}
-
-.btn-refresh {
-  padding: 10px 15px;
-  border: 1px solid #e4e8ef;
-  background: white;
-  border-radius: 8px;
-  cursor: pointer;
-  color: #475467;
-}
-
-.btn-refresh:hover {
-  background: #f5f7fb;
-}
-
-.table-wrapper {
-  width: 100%;
-  overflow-x: auto;
-}
-
-.products-table {
-  width: 100%;
-  border-collapse: collapse;
-  min-width: 850px;
-}
-
-.products-table th {
-  background: #f8fafc;
-  color: #7b8493;
-  text-align: left;
-  font-size: 12px;
-  font-weight: 600;
-  padding: 15px 12px;
-  white-space: nowrap;
-}
-
-.products-table td {
-  border-bottom: 1px solid #edf0f5;
-  padding: 13px 12px;
-  font-size: 13px;
-  color: #465163;
-}
-
-.product-info {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  min-width: 190px;
-}
-
-.product-image,
-.no-image {
-  width: 43px;
-  height: 43px;
-  border-radius: 7px;
-  object-fit: cover;
-  flex-shrink: 0;
-}
-
-.no-image {
-  display: grid;
-  place-items: center;
-  background: #edf1f5;
-  color: #8b95a3;
-  font-size: 10px;
-  font-weight: bold;
-}
-
-.product-info strong {
-  display: block;
-  color: #263244;
-  font-size: 13px;
-  max-width: 220px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.product-info small {
-  display: block;
-  color: #9aa2af;
-  margin-top: 5px;
-  max-width: 220px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.price {
-  color: #168b55;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.stock-badge,
-.status-badge {
-  display: inline-block;
-  padding: 5px 9px;
-  border-radius: 20px;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.good-stock,
-.active {
-  background: #e5f8ed;
-  color: #168b55;
-}
-
-.low-stock {
-  background: #fff0e8;
-  color: #d65b2b;
-}
-
-.inactive {
-  background: #eef0f3;
-  color: #687386;
-}
-
-.actions {
-  display: flex;
-  gap: 7px;
-}
-
-.action-btn {
-  width: 31px;
-  height: 31px;
-  border: none;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 15px;
-}
-
-.edit {
-  color: #2878d0;
-  background: #eaf2ff;
-}
-
-.delete {
-  color: #d84d4d;
-  background: #ffeded;
-}
-
-.action-btn:hover {
-  filter: brightness(0.95);
-}
-
-.mobile-products {
-  display: none;
-}
-
-.empty-state {
-  text-align: center;
-  padding: 55px 15px;
-  color: #8b95a3;
-}
-
-.empty-icon {
-  font-size: 40px;
-  margin-bottom: 12px;
-}
-
-.empty-state h3 {
-  color: #344054;
-  margin: 0 0 8px;
-}
-
-.empty-state p {
-  font-size: 13px;
-}
-
-.loading {
-  text-align: center;
-  padding: 40px;
-  color: #7b8493;
-}
-
-.message {
-  padding: 12px 15px;
-  border-radius: 7px;
-  margin-bottom: 15px;
-  font-size: 13px;
-}
-
-.error-message {
-  background: #fff0f0;
-  color: #c83d3d;
-}
-
-.success-message {
-  background: #e8f8ef;
-  color: #168b55;
-}
-
-/* MODAL */
-
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  background: rgba(119, 132, 155, 0.58);
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  padding: 20px;
-  overflow-y: auto;
-}
-
-.product-modal {
-  background: white;
-  width: 100%;
-  max-width: 680px;
-  max-height: calc(100vh - 40px);
-  overflow-y: auto;
-  border-radius: 13px;
-  padding: 25px;
-  box-shadow: 0 15px 50px rgba(0, 0, 0, 0.18);
-}
-
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 22px;
-  gap: 15px;
-}
-
-.modal-header h2 {
-  margin: 0 0 6px;
-  font-size: 20px;
-}
-
-.modal-header p {
-  margin: 0;
-  color: #8b95a3;
-  font-size: 13px;
-}
-
-.close-btn {
-  border: none;
-  background: #f0f2f5;
-  color: #526071;
-  width: 32px;
-  height: 32px;
-  border-radius: 7px;
-  font-size: 22px;
-  cursor: pointer;
+.section-title p {
+    font-size: 12px;
+    color: #89958b;
 }
 
 .form-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 17px;
-}
-
-.form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  min-width: 0;
-}
-
-.form-group.full {
-  grid-column: 1 / -1;
-}
-
-.form-group label {
-  color: #465163;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.form-group input:not([type="checkbox"]):not([type="file"]),
-.form-group textarea {
-  width: 100%;
-  padding: 11px 12px;
-  border: 1px solid #dfe4eb;
-  border-radius: 7px;
-  outline: none;
-  font-size: 13px;
-  font-family: inherit;
-  color: #344054;
-}
-
-.form-group input:focus,
-.form-group textarea:focus {
-  border-color: #168b55;
-}
-
-.form-group input[type="file"] {
-  font-size: 13px;
-  max-width: 100%;
-}
-
-.form-group textarea {
-  resize: vertical;
-}
-
-.checkbox-group label {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  cursor: pointer;
-}
-
-.image-preview {
-  display: flex;
-  align-items: center;
-  gap: 15px;
-  flex-wrap: wrap;
-}
-
-.image-preview img {
-  width: 85px;
-  height: 85px;
-  border-radius: 8px;
-  object-fit: cover;
-}
-
-.image-preview button {
-  border: none;
-  background: #fff0f0;
-  color: #c83d3d;
-  padding: 8px 12px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-
-.modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 25px;
-  flex-wrap: wrap;
-}
-
-.btn-cancel {
-  background: #eef0f3;
-  color: #475467;
-  border: none;
-  border-radius: 7px;
-  padding: 11px 17px;
-  cursor: pointer;
-}
-
-/* TABLETTE */
-
-@media (max-width: 1050px) {
-  .stats-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .produit-page {
-    padding: 20px;
-  }
-}
-
-/* MOBILE */
-
-@media (max-width: 650px) {
-  .produit-page {
-    padding: 14px;
-  }
-
-  .page-header {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 15px;
-  }
-
-  .page-header h1 {
-    font-size: 21px;
-  }
-
-  .page-header .btn-primary {
-    width: 100%;
-  }
-
-  .stats-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
-
-  .stat-card {
-    padding: 13px 10px;
-    gap: 9px;
-  }
-
-  .stat-icon {
-    width: 36px;
-    height: 36px;
-    font-size: 17px;
-  }
-
-  .stat-card p {
-    font-size: 11px;
-  }
-
-  .stat-card h2 {
-    font-size: 19px;
-  }
-
-  .products-container {
-    padding: 13px;
-  }
-
-  .toolbar {
-    flex-direction: column;
-  }
-
-  .search-box {
-    min-height: 43px;
-    flex: auto;
-  }
-
-  .filter-select,
-  .btn-refresh {
-    width: 100%;
-    min-height: 42px;
-  }
-
-  .table-wrapper {
-    display: none;
-  }
-
-  .mobile-products {
     display: grid;
-    gap: 13px;
-  }
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+}
 
-  .mobile-product-card {
-    border: 1px solid #edf0f5;
-    border-radius: 10px;
-    padding: 14px;
-    background: white;
-  }
+.three-columns {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
 
-  .mobile-card-header {
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+.field > label {
+    font-size: 12px;
+    font-weight: 600;
+    color: #455b4a;
+}
+
+.field input,
+.field select,
+.field textarea {
+    width: 100%;
+    min-width: 0;
+    border: 1px solid #dce6de;
+    border-radius: 7px;
+    padding: 12px;
+    background: #fff;
+    color: #263b2c;
+    outline: none;
+    font-size: 13px;
+    transition: .2s;
+}
+
+.field input:focus,
+.field select:focus,
+.field textarea:focus {
+    border-color: #23834a;
+    box-shadow: 0 0 0 3px rgba(35, 131, 74, .1);
+}
+
+.field input[readonly] {
+    background: #f3f7f4;
+    color: #617266;
+    cursor: not-allowed;
+}
+
+.field input:disabled {
+    background: #edf1ee;
+    color: #8b968d;
+}
+
+.field small {
+    font-size: 11px;
+    color: #718276;
+}
+
+.range-container {
     display: flex;
     align-items: center;
     gap: 12px;
-  }
-
-  .mobile-card-header img,
-  .mobile-no-image {
-    width: 58px;
-    height: 58px;
-    object-fit: cover;
-    border-radius: 8px;
-    flex-shrink: 0;
-  }
-
-  .mobile-product-title {
-    min-width: 0;
-  }
-
-  .mobile-product-title h3 {
-    font-size: 14px;
-    color: #263244;
-    margin: 0 0 5px;
-    overflow-wrap: anywhere;
-  }
-
-  .mobile-product-title small {
-    display: block;
-    color: #8993a3;
-    margin-bottom: 7px;
-  }
-
-  .mobile-product-details {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 13px;
-    padding: 14px 0;
-    margin-top: 12px;
-    border-top: 1px solid #edf0f5;
-    border-bottom: 1px solid #edf0f5;
-  }
-
-  .mobile-product-details div {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    min-width: 0;
-  }
-
-  .mobile-product-details span {
-    font-size: 11px;
-    color: #8993a3;
-  }
-
-  .mobile-product-details strong {
-    font-size: 13px;
-    overflow-wrap: anywhere;
-  }
-
-  .mobile-card-actions {
-    display: flex;
-    gap: 9px;
-    margin-top: 13px;
-  }
-
-  .mobile-card-actions button {
-    flex: 1;
-    padding: 10px 5px;
-    border: none;
-    border-radius: 6px;
-    font-size: 12px;
-    cursor: pointer;
-  }
-
-  .btn-edit {
-    background: #eaf2ff;
-    color: #2878d0;
-  }
-
-  .btn-delete {
-    background: #ffeded;
-    color: #b60000;
-  }
-
-  .product-modal {
-    padding: 18px;
-  }
-
-  .form-grid {
-    grid-template-columns: 1fr;
-    gap: 13px;
-  }
-
-  .form-group.full {
-    grid-column: auto;
-  }
-
-  .modal-actions {
-    flex-direction: column-reverse;
-  }
-
-  .modal-actions button {
-    width: 100%;
-  }
+    min-height: 42px;
 }
 
-@media (max-width: 380px) {
-  .stats-grid {
-    grid-template-columns: 1fr;
-  }
+.range-container input {
+    flex: 1;
+    accent-color: #23834a;
+    padding: 0;
+}
 
-  .mobile-card-actions {
-    flex-direction: column;
-  }
+.range-container strong {
+    color: #176b3a;
+    font-size: 14px;
+    min-width: 35px;
+}
+
+.total-box {
+    background: #eaf5ed;
+    border: 1px solid #cce6d3;
+    border-radius: 10px;
+    margin-top: 25px;
+    padding: 20px;
+}
+
+.total-box div {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 15px;
+}
+
+.total-box span {
+    font-size: 14px;
+    font-weight: 600;
+    color: #315c3e;
+}
+
+.total-box strong {
+    font-size: 23px;
+    color: #176b3a;
+}
+
+.observation {
+    margin-top: 22px;
+}
+
+.checkbox-label {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 42px;
+}
+
+.checkbox-label input {
+    width: 17px;
+    accent-color: #23834a;
+}
+
+.checkbox-label span {
+    font-size: 13px;
+}
+
+.actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 12px;
+    margin: 25px 0;
+}
+
+.actions button {
+    border: none;
+    border-radius: 7px;
+    padding: 13px 22px;
+    font-weight: 600;
+    font-size: 13px;
+    cursor: pointer;
+    transition: .2s;
+}
+
+.actions button:disabled {
+    opacity: .6;
+    cursor: not-allowed;
+}
+
+.btn-annuler {
+    background: #e5ece6;
+    color: #455b4a;
+}
+
+.btn-annuler:hover {
+    background: #d7e3d9;
+}
+
+.btn-enregistrer {
+    background: #23834a;
+    color: white;
+}
+
+.btn-enregistrer:hover {
+    background: #176b3a;
+}
+
+.message {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 13px 16px;
+    border-radius: 8px;
+    margin-bottom: 18px;
+    font-size: 13px;
+}
+
+.message pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-family: inherit;
+    flex: 1;
+    margin: 0;
+}
+
+.message button {
+    margin-left: auto;
+    background: transparent;
+    border: none;
+    font-size: 20px;
+    cursor: pointer;
+}
+
+.erreur {
+    color: #a52c2c;
+    background: #fff0f0;
+    border: 1px solid #f2cccc;
+}
+
+.succes {
+    color: #176b3a;
+    background: #e9f7ed;
+    border: 1px solid #cce6d3;
+}
+
+.erreur-texte {
+    color: #c0392b !important;
+    font-weight: 600;
+}
+
+.chargement {
+    padding: 40px;
+    text-align: center;
+    color: #176b3a;
+}
+
+@media (max-width: 900px) {
+    .three-columns {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 600px) {
+    .page-contrat {
+        padding: 15px;
+    }
+
+    .page-header {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .form-grid,
+    .three-columns {
+        grid-template-columns: 1fr;
+    }
+
+    .card {
+        padding: 17px;
+    }
+
+    .total-box div {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .actions {
+        flex-direction: column;
+    }
+
+    .actions button {
+        width: 100%;
+    }
 }
 </style>

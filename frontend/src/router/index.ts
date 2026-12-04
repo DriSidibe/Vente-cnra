@@ -28,12 +28,16 @@ const router = createRouter({
         // @ts-ignore Vue component declaration is missing for this module.
         { path: 'ventes', name: 'ventes', component: EnConstruction, meta: { titre: 'Ventes' } },
         { path: 'produits', name: 'produits', component: EnConstruction, meta: { titre: 'Produits' } },
-        { path: 'categories', name: 'categories', component: EnConstruction, meta: { titre: 'Catégories' } },
-        { path: 'clients', name: 'clients', component: EnConstruction, meta: { titre: 'Clients' } },
+        {path: 'contrats', name: 'contrats', component: () => import('@/views/Contrats.vue'), meta: { titre: 'Contrats' } },
+        { path: 'clients', name: 'clients', component: () => import('@/views/Clients.vue'), meta: { titre: 'Clients' } },
         { path: 'stock', name: 'stock', component: EnConstruction, meta: { titre: 'Stock' } },
         { path: 'rapports', name: 'rapports', component: EnConstruction, meta: { titre: 'Rapports' } },
         { path: 'utilisateurs', name: 'utilisateurs', component: EnConstruction, meta: { titre: 'Utilisateurs' } },
+        {path: 'personnels', name: 'personnels', component: EnConstruction, meta: { titre: 'Personnels' } },
         { path: 'parametres', name: 'parametres', component: EnConstruction, meta: { titre: 'Paramètres' } },
+        {path: 'versements', name: 'versements', component: EnConstruction, meta: { titre: 'Versements' } },
+        {path: 'livraisons', name: 'livraisons', component: EnConstruction, meta: { titre: 'Livraisons' } },
+        {path: 'bon-de-livraison', name: 'bon-de-livraison', component: EnConstruction, meta: { titre: 'Bon de livraison' } },
       ],
     },
     { path: '/:chemin(.*)*', name: 'introuvable', component: () => import('@/views/PageIntrouvable.vue'), meta: { titre: 'Page introuvable' } },
@@ -53,7 +57,7 @@ router.beforeEach(async (to) => {
 })
 
 router.afterEach((to) => {
-  document.title = to.meta.titre ? `${to.meta.titre} - Boutique Plus` : 'Boutique Plus'
+  document.title = to.meta.titre ? `${to.meta.titre} - SYG Vente` : 'SYG Vente'
 })
 
 definirSurSessionExpiree(() => {

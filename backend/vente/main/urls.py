@@ -88,6 +88,18 @@ urlpatterns = [
         name="detail_client"
     ),
 
+    path(
+        "modifier_client/<str:pk>/",
+        views.modifier_client,
+        name="modifier_client"
+    ),
+
+    path(
+        "supprimer_client/<str:pk>/",
+        views.supprimer_client,
+        name="supprimer_client"
+    ),
+
     # ==========================================
     # PRODUITS
     # ==========================================
@@ -111,6 +123,12 @@ urlpatterns = [
     # ==========================================
 
     path(
+        "contrats/liste/",
+        views.contrats,
+        name="liste_contrats"
+    ),
+
+    path(
         "contrats/",
         views.gestion_api,
         {"ressource": "contrats"},
@@ -118,34 +136,10 @@ urlpatterns = [
     ),
 
     path(
-        "contrats/liste/",
-        views.contrats,
-        name="liste_contrats"
-    ),
-
-    path(
         "contrats/<str:pk>/",
         views.gestion_api,
         {"ressource": "contrats"},
         name="detail_contrat"
-    ),
-
-    # ==========================================
-    # LIGNES DE CONTRAT
-    # ==========================================
-
-    path(
-        "lignes-contrat/",
-        views.gestion_api,
-        {"ressource": "lignes-contrat"},
-        name="lignes_contrat"
-    ),
-
-    path(
-        "lignes-contrat/<str:pk>/",
-        views.gestion_api,
-        {"ressource": "lignes-contrat"},
-        name="detail_ligne_contrat"
     ),
 
     # ==========================================
@@ -178,34 +172,16 @@ urlpatterns = [
     ),
 
     path(
-        "livraisons/<str:pk>/",
-        views.gestion_api,
-        {"ressource": "livraisons"},
-        name="detail_livraison"
-    ),
-
-    path(
-        "livraisons/<str:numlivraison>/confirmer/",
+        "livraisons/<str:pk>/confirmer/",
         views.confirmer_livraison,
         name="confirmer_livraison"
     ),
 
-    # ==========================================
-    # LIGNES DE LIVRAISON
-    # ==========================================
-
     path(
-        "lignes-livraison/",
+        "livraisons/<str:pk>/",
         views.gestion_api,
-        {"ressource": "lignes-livraison"},
-        name="lignes_livraison"
-    ),
-
-    path(
-        "lignes-livraison/<str:pk>/",
-        views.gestion_api,
-        {"ressource": "lignes-livraison"},
-        name="detail_ligne_livraison"
+        {"ressource": "livraisons"},
+        name="detail_livraison"
     ),
 
     # ==========================================
@@ -227,33 +203,33 @@ urlpatterns = [
     ),
 
     # ==========================================
-    # MOUVEMENTS DE STOCK
+    # STOCK
     # ==========================================
 
     path(
-        "mouvements-stock/",
+        "stocks/liste/",
+        views.stocks,
+        name="liste_stocks"
+    ),
+
+    path(
+        "stocks/historique/<str:codeproduit>/",
+        views.historique_stocks_produit,
+        name="historique_stocks_produit"
+    ),
+
+    path(
+        "stocks/",
         views.gestion_api,
-        {"ressource": "mouvements-stock"},
-        name="gestion_mouvements_stock"
+        {"ressource": "stocks"},
+        name="gestion_stocks"
     ),
 
     path(
-        "mouvements-stock/liste/",
-        views.mouvements,
-        name="liste_mouvements"
-    ),
-
-    path(
-        "mouvements-stock/produit/<str:codeproduit>/",
-        views.historique_mouvements_produit,
-        name="historique_mouvements_produit"
-    ),
-
-    path(
-        "mouvements-stock/<str:pk>/",
+        "stocks/<str:pk>/",
         views.gestion_api,
-        {"ressource": "mouvements-stock"},
-        name="detail_mouvement_stock"
+        {"ressource": "stocks"},
+        name="detail_stock"
     ),
 
 ]

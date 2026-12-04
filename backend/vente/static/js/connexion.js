@@ -1,5 +1,5 @@
 /* =====================================
-   BOUTIQUE PLUS - CONNEXION.JS
+    - CONNEXION.JS
 ===================================== */
 
 // Référence à la notification

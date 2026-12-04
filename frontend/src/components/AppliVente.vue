@@ -1,56 +1,101 @@
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { RouterLink, RouterView, useRouter } from 'vue-router'
 import { deconnecter, utilisateur } from '@/utils/scripts/auth'
 
 const router = useRouter()
 
-// État du menu
 const menuOuvert = ref(true)
+const estMobile = ref(false)
+const menuDeroulantOuvert = ref<string | null>(null)
 
-// Détection de la largeur de l'écran
-const estMobile = ref(window.innerWidth <= 650)
-
-// Mise à jour lors du redimensionnement
 function verifierEcran() {
     estMobile.value = window.innerWidth <= 650
-
-    if (!estMobile.value) {
-        menuOuvert.value = true
-    } else {
-        menuOuvert.value = false
-    }
+    menuOuvert.value = !estMobile.value
 }
 
-// Ouvrir / fermer le menu
 function basculerMenu() {
     menuOuvert.value = !menuOuvert.value
 }
 
-// Fermer le menu après navigation sur mobile
 function fermerMenuMobile() {
     if (estMobile.value) {
         menuOuvert.value = false
     }
 }
 
+function basculerSousMenu(route: string) {
+    menuDeroulantOuvert.value =
+        menuDeroulantOuvert.value === route ? null : route
+}
+
+onMounted(() => {
+    verifierEcran()
+    window.addEventListener('resize', verifierEcran)
+})
+
+onUnmounted(() => {
+    window.removeEventListener('resize', verifierEcran)
+})
+
 const liens = [
-    { route: 'tableau-de-bord', icone: '🏠', texte: 'Tableau de bord' },
-    { route: 'ventes', icone: '🛒', texte: 'Ventes' },
-    { route: 'produits', icone: '📦', texte: 'Produits' },
-    { route: 'categories', icone: '🌐', texte: 'Catégories' },
-    { route: 'clients', icone: '👥', texte: 'Clients' },
-    { route: 'stock', icone: '📊', texte: 'Stock' },
-    { route: 'rapports', icone: '📑', texte: 'Rapports' },
-    { route: 'utilisateurs', icone: '👤', texte: 'Utilisateurs' },
-    { route: 'parametres', icone: '⚙️', texte: 'Paramètres' },
+    {
+        route: 'tableau-de-bord',
+        icone: '🏠',
+        texte: 'Tableau de bord'
+    },
+    {
+        route: 'ventes',
+        icone: '📃',
+        texte: 'Ventes',
+        enfants: [
+            { route: 'clients', texte: 'Clients' },
+            { route: 'contrats', texte: 'Contrats' }
+        ]
+    },
+     {
+        route: 'versements',
+        icone: '💵',
+        texte: 'Versements'
+    },
+    {
+        route: 'stock',
+        icone: '📦',
+        texte: 'Stock'
+    },
+     {
+        route: 'livraisons',
+        icone: '🚚',
+        texte: 'livraisons',
+        enfants: [
+            { route: 'bon-de-livraison', texte: 'Bon de livraison' },
+        ]
+    },
+    {
+        route: 'rapports',
+        icone: '📊',
+        texte: 'Rapports'
+    },
+    {
+        route: 'parametres',
+        icone: '⚙️',
+        texte: 'Paramètres',
+        enfants: [
+            { route: 'produits', texte: 'Produits' },
+            { route: 'utilisateurs', texte: 'Utilisateurs' },
+            { route: 'personnels', texte: 'Personnels' }
+        ]
+    }
 ]
 
 const nomAffiche = computed(() => {
     const u = utilisateur.value
-    if (!u) return ''
-    return `${u.first_name} ${u.last_name}`.trim() || u.username
+
+    if (!u) return 'Utilisateur'
+
+    return `${u.first_name ?? ''} ${u.last_name ?? ''}`.trim()
+        || u.username
 })
 
 async function seDeconnecter() {
@@ -58,19 +103,18 @@ async function seDeconnecter() {
         await deconnecter()
     } catch (erreur) {
         console.error('Erreur lors de la déconnexion :', erreur)
+    } finally {
+        router.push({ name: 'connexion' })
     }
-
-    router.push({ name: 'connexion' })
 }
 
-// Fermer le menu quand la route change sur mobile
 watch(
     () => router.currentRoute.value.fullPath,
-    () => fermerMenuMobile()
+    () => {
+        fermerMenuMobile()
+        menuDeroulantOuvert.value = null
+    }
 )
-
-// Écouter le redimensionnement de l'écran
-window.addEventListener('resize', verifierEcran)
 </script>
 
 <template>
@@ -84,29 +128,99 @@ window.addEventListener('resize', verifierEcran)
         ></div>
 
         <!-- Barre latérale -->
-        <aside class="sidebar" :class="{ 'sidebar-fermee': !menuOuvert }">
+        <aside
+            class="sidebar"
+            :class="{ 'sidebar-fermee': !menuOuvert }"
+        >
 
-            <div class="logo">
-                <span class="logo-icon">🛒</span>
-                <div class="logo-text">
-                    Boutique Plus
-                    <small>Gestion Commerciale</small>
-                </div>
+            <!-- Logo SYG Vente -->
+            <div class="logo-container">
+                <img
+                    src="/logo-syg-vente.png"
+                    alt="Logo SYG Vente - Les produits du CNRA à portée de main"
+                    class="logo-syg"
+                />
             </div>
 
+            <!-- Navigation -->
             <nav>
-                <RouterLink
-                    v-for="lien in liens"
-                    :key="lien.route"
-                    :to="{ name: lien.route }"
-                    exact-active-class="active"
-                    @click="fermerMenuMobile"
-                    :title="lien.texte"
-                >
-                    <span class="nav-icon">{{ lien.icone }}</span>
-                    <span class="nav-text">{{ lien.texte }}</span>
-                </RouterLink>
 
+                <template v-for="lien in liens" :key="lien.route">
+
+                    <!-- Rubriques avec menu déroulant -->
+                    <template v-if="lien.enfants">
+
+                        <button
+                            type="button"
+                            class="nav-dropdown"
+                            :class="{
+                                'dropdown-active':
+                                    menuDeroulantOuvert === lien.route
+                            }"
+                            @click="basculerSousMenu(lien.route)"
+                            :aria-expanded="
+                                menuDeroulantOuvert === lien.route
+                            "
+                        >
+                            <span class="nav-icon">
+                                {{ lien.icone }}
+                            </span>
+
+                            <span class="nav-text">
+                                {{ lien.texte }}
+                            </span>
+
+                            <span class="fleche">
+                                {{
+                                    menuDeroulantOuvert === lien.route
+                                        ? '▲'
+                                        : '▼'
+                                }}
+                            </span>
+                        </button>
+
+                        <!-- Sous-menu -->
+                        <div
+                            v-if="menuDeroulantOuvert === lien.route"
+                            class="sous-menu"
+                        >
+                            <RouterLink
+                                v-for="enfant in lien.enfants"
+                                :key="enfant.route"
+                                :to="{ name: enfant.route }"
+                                active-class="sous-menu-active"
+                                @click="fermerMenuMobile"
+                            >
+                                <span class="sous-menu-point">•</span>
+
+                                <span class="nav-text">
+                                    {{ enfant.texte }}
+                                </span>
+                            </RouterLink>
+                        </div>
+
+                    </template>
+
+                    <!-- Rubriques simples -->
+                    <RouterLink
+                        v-else
+                        :to="{ name: lien.route }"
+                        exact-active-class="active"
+                        :title="lien.texte"
+                        @click="fermerMenuMobile"
+                    >
+                        <span class="nav-icon">
+                            {{ lien.icone }}
+                        </span>
+
+                        <span class="nav-text">
+                            {{ lien.texte }}
+                        </span>
+                    </RouterLink>
+
+                </template>
+
+                <!-- Déconnexion -->
                 <a
                     class="logout"
                     href="#"
@@ -115,12 +229,14 @@ window.addEventListener('resize', verifierEcran)
                     <span class="nav-icon">⏻</span>
                     <span class="nav-text">Déconnexion</span>
                 </a>
+
             </nav>
         </aside>
 
         <!-- Contenu principal -->
         <main class="main">
 
+            <!-- Barre supérieure -->
             <header class="topbar">
 
                 <button
@@ -129,18 +245,32 @@ window.addEventListener('resize', verifierEcran)
                     @click="basculerMenu"
                     :aria-expanded="menuOuvert"
                     aria-label="Ouvrir ou fermer le menu"
-                    :title="menuOuvert ? 'Fermer le menu' : 'Ouvrir le menu'"
+                    :title="
+                        menuOuvert
+                            ? 'Fermer le menu'
+                            : 'Ouvrir le menu'
+                    "
                 >
                     ☰
                 </button>
 
                 <div class="user-actions">
-                    <span class="notification">🔔</span>
-                    <span class="admin">{{ nomAffiche }} ▼</span>
+
+                    <!-- Notification -->
+                    <span class="notification" title="Notifications">
+                        🔔
+                    </span>
+
+                    <!-- Utilisateur connecté -->
+                    <span class="admin">
+                        {{ nomAffiche }} ▼
+                    </span>
+
                 </div>
 
             </header>
 
+            <!-- Pages -->
             <RouterView />
 
         </main>
@@ -156,17 +286,17 @@ window.addEventListener('resize', verifierEcran)
 }
 
 .dashboard {
-    background: #edf1f8;
-    color: #172033;
+    background: #edf4ee;
+    color: #172d20;
     display: flex;
     min-height: 100vh;
 }
 
-/* SIDEBAR */
+/* BARRE LATÉRALE */
 .sidebar {
-    width: 245px;
+    width: 255px;
     height: 100vh;
-    background: linear-gradient(180deg, #17243c, #101a2c);
+    background: #174e30;
     color: white;
     position: fixed;
     top: 0;
@@ -178,32 +308,29 @@ window.addEventListener('resize', verifierEcran)
     transition: width .3s ease, transform .3s ease;
 }
 
-.logo {
-    min-height: 85px;
-    padding: 22px 20px;
-    font-size: 20px;
-    font-weight: bold;
-    border-bottom: 1px solid #344158;
+/* LOGO */
+.logo-container {
     display: flex;
+    justify-content: center;
     align-items: center;
-    gap: 12px;
-    white-space: nowrap;
-}
-
-.logo-icon {
-    font-size: 23px;
-}
-
-.logo small {
-    display: block;
-    font-size: 11px;
-    margin-top: 7px;
-    color: #cbd5e1;
-    font-weight: normal;
-}
-
-.sidebar nav {
+    width: 100%;
+    margin-bottom: 10px;
+    flex-direction: column;
     margin-top: 20px;
+    padding: 0 15px;
+}
+
+.logo-syg {
+    display: block;
+    width: 50%;
+    max-width: 420px;
+    height: auto;
+    object-fit: contain;
+}
+
+/* NAVIGATION */
+.sidebar nav {
+    margin-top: 18px;
     display: flex;
     flex-direction: column;
     flex: 1;
@@ -215,15 +342,15 @@ window.addEventListener('resize', verifierEcran)
     align-items: center;
     gap: 14px;
     color: white;
-    padding: 15px 22px;
+    padding: 14px 20px;
     text-decoration: none;
     cursor: pointer;
-    transition: .3s;
+    transition: .25s;
     white-space: nowrap;
 }
 
 .nav-icon {
-    min-width: 22px;
+    min-width: 23px;
     text-align: center;
     font-size: 18px;
 }
@@ -232,33 +359,107 @@ window.addEventListener('resize', verifierEcran)
     font-size: 14px;
 }
 
-.sidebar nav a:hover,
-.sidebar nav .active {
-    background: #0875ff;
+/* LIENS PRINCIPAUX */
+.sidebar nav > a:hover,
+.sidebar nav > a.active {
+    background: rgba(255,255,255,.17);
+    border-left: 4px solid #b7edc7;
 }
 
+/* BOUTONS DES MENUS DÉROULANTS */
+.nav-dropdown {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 20px;
+    color: white;
+    background: transparent;
+    border: none;
+    font-family: inherit;
+    cursor: pointer;
+    text-align: left;
+    transition: .25s;
+    white-space: nowrap;
+}
+
+.nav-dropdown:hover,
+.nav-dropdown.dropdown-active {
+    background: rgba(255,255,255,.17);
+    border-left: 4px solid #b7edc7;
+}
+
+.fleche {
+    margin-left: auto;
+    font-size: 10px;
+    transition: transform .25s ease;
+}
+
+/* SOUS-MENUS */
+.sous-menu {
+    display: flex;
+    flex-direction: column;
+    padding: 3px 0 8px 30px;
+    animation: apparition .2s ease;
+}
+
+.sous-menu a {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 12px !important;
+    color: #e0f0e5 !important;
+    font-size: 13px;
+    border-radius: 5px;
+}
+
+.sous-menu a:hover,
+.sous-menu a.sous-menu-active {
+    background: rgba(255,255,255,.15);
+    color: white !important;
+}
+
+.sous-menu-point {
+    font-size: 18px;
+    color: #a7e6bb;
+}
+
+/* ANIMATION */
+@keyframes apparition {
+    from {
+        opacity: 0;
+        transform: translateY(-5px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* DÉCONNEXION */
 .logout {
     margin-top: auto;
-    border-top: 1px solid #344158;
+    border-top: 1px solid rgba(255,255,255,.2);
     padding: 18px 22px !important;
 }
 
-/* SIDEBAR FERMÉE SUR ORDINATEUR */
+/* SIDEBAR FERMÉE */
 .sidebar.sidebar-fermee {
     width: 0;
     overflow: hidden;
     border: none;
 }
 
-.sidebar.sidebar-fermee .logo,
+.sidebar.sidebar-fermee .logo-container,
 .sidebar.sidebar-fermee nav {
     visibility: hidden;
 }
 
 /* CONTENU PRINCIPAL */
 .main {
-    margin-left: 245px;
-    width: calc(100% - 245px);
+    margin-left: 255px;
+    width: calc(100% - 255px);
     min-width: 0;
     transition: margin-left .3s ease, width .3s ease;
 }
@@ -268,25 +469,25 @@ window.addEventListener('resize', verifierEcran)
     width: 100%;
 }
 
-/* TOPBAR */
+/* BARRE SUPÉRIEURE */
 .topbar {
-    height: 65px;
-    background: rgba(255,255,255,.85);
+    height: 68px;
+    background: rgba(255,255,255,.92);
     backdrop-filter: blur(15px);
-    border-bottom: 1px solid #dce3ef;
+    border-bottom: 1px solid #d7e6da;
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    padding: 0 30px;
+    gap: 18px;
+    padding: 0 25px;
     position: sticky;
     top: 0;
     z-index: 900;
 }
 
 .menu {
-    font-size: 26px;
+    font-size: 25px;
     cursor: pointer;
-    color: #17243c;
+    color: #176b3a;
     border: none;
     background: transparent;
     padding: 5px 10px;
@@ -294,17 +495,19 @@ window.addEventListener('resize', verifierEcran)
 }
 
 .menu:hover {
-    background: #edf1f8;
+    background: #edf4ee;
 }
 
+/* ACTIONS UTILISATEUR */
 .user-actions {
     display: flex;
     align-items: center;
-    gap: 25px;
+    gap: 22px;
+    margin-left: auto;
 }
 
 .notification {
-    font-size: 22px;
+    font-size: 21px;
     cursor: pointer;
 }
 
@@ -314,18 +517,18 @@ window.addEventListener('resize', verifierEcran)
     cursor: pointer;
 }
 
-/* OVERLAY MOBILE */
+/* FOND MOBILE */
 .overlay {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, .45);
+    background: rgba(0,0,0,.45);
     z-index: 999;
 }
 
 /* SCROLLBAR */
 .sidebar nav {
     scrollbar-width: thin;
-    scrollbar-color: rgba(255,255,255,.25) transparent;
+    scrollbar-color: rgba(255,255,255,.3) transparent;
 }
 
 .sidebar nav::-webkit-scrollbar {
@@ -333,14 +536,14 @@ window.addEventListener('resize', verifierEcran)
 }
 
 .sidebar nav::-webkit-scrollbar-thumb {
-    background: rgba(255,255,255,.25);
+    background: rgba(255,255,255,.3);
     border-radius: 10px;
 }
 
 /* RESPONSIVE */
 @media screen and (max-width: 650px) {
     .sidebar {
-        width: 245px;
+        width: 255px;
         transform: translateX(-100%);
     }
 
@@ -349,11 +552,11 @@ window.addEventListener('resize', verifierEcran)
     }
 
     .sidebar.sidebar-fermee {
-        width: 245px;
+        width: 255px;
         transform: translateX(-100%);
     }
 
-    .sidebar.sidebar-fermee .logo,
+    .sidebar.sidebar-fermee .logo-container,
     .sidebar.sidebar-fermee nav {
         visibility: visible;
     }
@@ -365,7 +568,8 @@ window.addEventListener('resize', verifierEcran)
     }
 
     .topbar {
-        padding: 0 15px;
+        padding: 0 12px;
+        gap: 10px;
     }
 
     .user-actions {
@@ -374,12 +578,7 @@ window.addEventListener('resize', verifierEcran)
 
     .admin {
         font-size: 11px;
-    }
-}
-
-@media screen and (max-width: 380px) {
-    .admin {
-        max-width: 120px;
+        max-width: 130px;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
