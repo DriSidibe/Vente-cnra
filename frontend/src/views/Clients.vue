@@ -1,5 +1,4 @@
 
-
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
@@ -13,11 +12,16 @@ import { utilisateur } from '@/utils/scripts/auth'
 
 const router = useRouter()
 
+/* =========================
+   INTERFACES
+========================= */
+
 interface Client {
     id?: number
     codeclient: string
     nom_prenom: string
     contact: string
+    cni?: string | null
     email: string
     region: string
     utilisateur_nom?: string
@@ -27,16 +31,23 @@ interface FormulaireClient {
     nom: string
     prenoms: string
     contact: string
+    cni: string
     email: string
     region: string
 }
 
+/* =========================
+   ÉTATS
+========================= */
+
 const clients = ref<Client[]>([])
 const chargement = ref(false)
 const enregistrement = ref(false)
+
 const recherche = ref('')
 const formulaireOuvert = ref(false)
 const modeModification = ref(false)
+
 const clientSelectionne = ref<Client | null>(null)
 
 const erreur = ref('')
@@ -46,11 +57,15 @@ const formulaire = ref<FormulaireClient>({
     nom: '',
     prenoms: '',
     contact: '',
+    cni: '',
     email: '',
     region: ''
 })
 
-/* UTILISATEUR CONNECTÉ */
+/* =========================
+   UTILISATEUR CONNECTÉ
+========================= */
+
 const nomUtilisateur = computed(() => {
     const u = utilisateur.value
 
@@ -61,7 +76,10 @@ const nomUtilisateur = computed(() => {
         || 'Utilisateur connecté'
 })
 
-/* EXTRACTION DES DONNÉES DE L'API */
+/* =========================
+   EXTRACTION DES DONNÉES API
+========================= */
+
 function extraireListe<T>(reponse: unknown): T[] {
     if (Array.isArray(reponse)) {
         return reponse as T[]
@@ -108,7 +126,10 @@ function extraireClient(reponse: unknown): Client | null {
     return null
 }
 
-/* GÉNÉRATION DU CODE CLIENT */
+/* =========================
+   GÉNÉRATION DU CODE CLIENT
+========================= */
+
 const prochainCode = computed(() => {
     const numeros = clients.value.map(client => {
         const correspondance = client.codeclient?.match(/^Cli-(\d+)$/)
@@ -117,29 +138,48 @@ const prochainCode = computed(() => {
 
     const maximum = Math.max(0, ...numeros)
 
-    return `Cli-${String(maximum + 1).padStart(6, '0')}`
+    return `Cli-${String(maximum + 1)}`
 })
 
-/* RECHERCHE */
+/* =========================
+   NORMALISATION RECHERCHE
+========================= */
+
+function normaliserRecherche(valeur: unknown): string {
+    return String(valeur ?? '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim()
+}
+
+/* =========================
+   RECHERCHE DES CLIENTS
+========================= */
+
 const clientsFiltres = computed(() => {
-    const terme = recherche.value.toLowerCase().trim()
+    const terme = normaliserRecherche(recherche.value)
 
     if (!terme) return clients.value
 
-    return clients.value.filter(client =>
-        [
+    return clients.value.filter(client => {
+        return [
             client.codeclient,
             client.nom_prenom,
             client.contact,
+            client.cni,
             client.email,
             client.region
         ].some(valeur =>
-            String(valeur ?? '').toLowerCase().includes(terme)
+            normaliserRecherche(valeur).includes(terme)
         )
-    )
+    })
 })
 
-/* CHARGEMENT DES CLIENTS */
+/* =========================
+   CHARGEMENT DES CLIENTS
+========================= */
+
 async function chargerClients(): Promise<boolean> {
     chargement.value = true
     erreur.value = ''
@@ -150,18 +190,25 @@ async function chargerClients(): Promise<boolean> {
         clients.value = extraireListe<Client>(reponse)
 
         return true
+
     } catch (e) {
         erreur.value = e instanceof Error
             ? e.message
             : 'Impossible de charger les clients.'
 
+        console.error('Erreur chargement clients :', e)
+
         return false
+
     } finally {
         chargement.value = false
     }
 }
 
-/* OUVRIR LE FORMULAIRE D'AJOUT */
+/* =========================
+   OUVRIR LE FORMULAIRE D'AJOUT
+========================= */
+
 function ouvrirAjout() {
     modeModification.value = false
     clientSelectionne.value = null
@@ -170,16 +217,21 @@ function ouvrirAjout() {
         nom: '',
         prenoms: '',
         contact: '',
+        cni: '',
         email: '',
         region: ''
     }
 
     erreur.value = ''
     succes.value = ''
+
     formulaireOuvert.value = true
 }
 
-/* OUVRIR LE FORMULAIRE DE MODIFICATION */
+/* =========================
+   OUVRIR LE FORMULAIRE DE MODIFICATION
+========================= */
+
 function ouvrirModification(client: Client) {
     modeModification.value = true
     clientSelectionne.value = client
@@ -190,16 +242,21 @@ function ouvrirModification(client: Client) {
         nom: parties[0] || '',
         prenoms: parties.slice(1).join(' '),
         contact: client.contact || '',
+        cni: client.cni || '',
         email: client.email || '',
         region: client.region || ''
     }
 
     erreur.value = ''
     succes.value = ''
+
     formulaireOuvert.value = true
 }
 
-/* FERMER LE FORMULAIRE */
+/* =========================
+   FERMER LE FORMULAIRE
+========================= */
+
 function fermerFormulaire() {
     if (enregistrement.value) return
 
@@ -207,7 +264,24 @@ function fermerFormulaire() {
     erreur.value = ''
 }
 
-/* ENREGISTRER OU MODIFIER UN CLIENT */
+/* =========================
+   AFFICHAGE DES ERREURS
+========================= */
+
+function afficherErreur(e: unknown): string {
+    console.error('Erreur API client :', e)
+
+    if (e instanceof Error) {
+        return e.message
+    }
+
+    return 'Une erreur inattendue est survenue.'
+}
+
+/* =========================
+   ENREGISTRER OU MODIFIER
+========================= */
+
 async function enregistrerClient() {
     erreur.value = ''
     succes.value = ''
@@ -215,6 +289,7 @@ async function enregistrerClient() {
     const nom = formulaire.value.nom.trim()
     const prenoms = formulaire.value.prenoms.trim()
     const contact = formulaire.value.contact.trim()
+    const cni = formulaire.value.cni.trim()
     const email = formulaire.value.email.trim()
     const region = formulaire.value.region.trim()
 
@@ -233,9 +308,12 @@ async function enregistrerClient() {
         return
     }
 
-    if (!modeModification.value && clients.value.some(
-        client => client.contact.trim() === contact
-    )) {
+    if (
+        !modeModification.value &&
+        clients.value.some(client =>
+            client.contact.trim() === contact
+        )
+    ) {
         erreur.value = 'Un client possède déjà ce contact.'
         return
     }
@@ -254,6 +332,7 @@ async function enregistrerClient() {
 
         nom_prenom: `${nom} ${prenoms}`,
         contact,
+        cni: cni || null,
         email,
         region
     }
@@ -261,6 +340,8 @@ async function enregistrerClient() {
     enregistrement.value = true
 
     try {
+        /* MODIFICATION */
+
         if (modeModification.value && clientSelectionne.value) {
             const identifiant = clientSelectionne.value.id
                 ?? clientSelectionne.value.codeclient
@@ -278,7 +359,8 @@ async function enregistrerClient() {
             succes.value = 'Client modifié avec succès.'
 
         } else {
-            /* CRÉATION DU CLIENT */
+            /* CRÉATION */
+
             const reponse = await apiPost<unknown>(
                 '/clients/',
                 donnees
@@ -286,7 +368,6 @@ async function enregistrerClient() {
 
             const nouveauClient = extraireClient(reponse)
 
-            /* RECHARGEMENT DE LA LISTE */
             const rechargementReussi = await chargerClients()
 
             if (!rechargementReussi) {
@@ -295,24 +376,26 @@ async function enregistrerClient() {
                 return
             }
 
-            /* RETROUVER LE CLIENT CRÉÉ */
             const clientCree = nouveauClient
                 ? clients.value.find(
-                    client => client.codeclient === nouveauClient.codeclient
+                    client =>
+                        client.codeclient === nouveauClient.codeclient
                 ) ?? nouveauClient
                 : clients.value.find(
-                    client => client.codeclient === codeClientGenere
+                    client =>
+                        client.codeclient === codeClientGenere
                 )
 
             if (!clientCree) {
                 erreur.value =
-                    'Le client a été enregistré, mais son code n’a pas pu être retrouvé. Vérifie la réponse de l’API.'
+                    'Le client a été enregistré, mais son code n’a pas pu être retrouvé.'
                 return
             }
 
             formulaireOuvert.value = false
 
             /* REDIRECTION VERS LES CONTRATS */
+
             await router.push({
                 name: 'contrats',
                 query: {
@@ -321,19 +404,18 @@ async function enregistrerClient() {
             })
         }
 
-    } catch (e: any) {
-    console.error("Erreur création client :", e)
-    console.error("Détails Django :", e?.response?.data)
+    } catch (e: unknown) {
+        erreur.value = afficherErreur(e)
 
-    erreur.value = JSON.stringify(
-        e?.response?.data ?? e?.message ?? e,
-        null,
-        2
-    )
-}
+    } finally {
+        enregistrement.value = false
+    }
 }
 
-/* SUPPRIMER UN CLIENT */
+/* =========================
+   SUPPRIMER UN CLIENT
+========================= */
+
 async function supprimerClient(client: Client) {
     const confirmation = window.confirm(
         `Voulez-vous vraiment supprimer le client ${client.nom_prenom} (${client.codeclient}) ?`
@@ -356,18 +438,18 @@ async function supprimerClient(client: Client) {
         }
 
     } catch (e) {
-        erreur.value = e instanceof Error
-            ? e.message
-            : 'Impossible de supprimer ce client.'
+        erreur.value = afficherErreur(e)
     }
 }
 
-/* INITIALISATION */
+/* =========================
+   INITIALISATION
+========================= */
+
 onMounted(async () => {
     await chargerClients()
 })
 </script>
-
 
 <template>
     <div class="page-clients">
@@ -407,13 +489,13 @@ onMounted(async () => {
         <!-- MESSAGES -->
         <div v-if="erreur" class="message erreur">
             <span>⚠️</span>
-            {{ erreur }}
+            <span>{{ erreur }}</span>
             <button @click="erreur = ''">×</button>
         </div>
 
         <div v-if="succes" class="message succes">
             <span>✓</span>
-            {{ succes }}
+            <span>{{ succes }}</span>
             <button @click="succes = ''">×</button>
         </div>
 
@@ -428,10 +510,11 @@ onMounted(async () => {
 
                 <div class="recherche">
                     <span>⌕</span>
+
                     <input
                         v-model="recherche"
                         type="search"
-                        placeholder="Rechercher un client..."
+                        placeholder="Nom, prénom, téléphone, CNI ou code..."
                     />
                 </div>
             </div>
@@ -442,7 +525,9 @@ onMounted(async () => {
 
             <div v-else-if="clientsFiltres.length === 0" class="vide">
                 <span>👥</span>
+
                 <h3>Aucun client trouvé</h3>
+
                 <p>
                     {{
                         recherche
@@ -452,64 +537,134 @@ onMounted(async () => {
                 </p>
             </div>
 
-            <div v-else class="tableau-responsive">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Code client</th>
-                            <th>Nom et prénoms</th>
-                            <th>Contact</th>
-                            <th>E-mail</th>
-                            <th>Région</th>
-                            <th>Actions</th>
-                        </tr>
-                    </thead>
+            <template v-else>
 
-                    <tbody>
-                        <tr
-                            v-for="client in clientsFiltres"
-                            :key="client.id ?? client.codeclient"
-                        >
-                            <td>
+                <!-- TABLEAU ORDINATEUR -->
+                <div class="tableau-responsive">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Code client</th>
+                                <th>Nom et prénoms</th>
+                                <th>Contact</th>
+                                <th>Numéro CNI</th>
+                                <th>E-mail</th>
+                                <th>Région</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+                            <tr
+                                v-for="client in clientsFiltres"
+                                :key="client.id ?? client.codeclient"
+                            >
+                                <td>
+                                    <span class="code-client">
+                                        {{ client.codeclient }}
+                                    </span>
+                                </td>
+
+                                <td class="nom-client">
+                                    {{ client.nom_prenom }}
+                                </td>
+
+                                <td>{{ client.contact }}</td>
+
+                                <td>
+                                    {{ client.cni || 'Non renseigné' }}
+                                </td>
+
+                                <td>
+                                    {{ client.email || 'Non renseigné' }}
+                                </td>
+
+                                <td>{{ client.region }}</td>
+
+                                <td>
+                                    <div class="actions">
+                                        <button
+                                            class="btn-modifier"
+                                            title="Modifier"
+                                            @click="ouvrirModification(client)"
+                                        >
+                                            ✏️
+                                        </button>
+
+                                        <button
+                                            class="btn-supprimer"
+                                            title="Supprimer"
+                                            @click="supprimerClient(client)"
+                                        >
+                                            🗑️
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- CARTES TÉLÉPHONE -->
+                <div class="clients-mobile">
+                    <article
+                        v-for="client in clientsFiltres"
+                        :key="client.id ?? client.codeclient"
+                        class="client-card"
+                    >
+                        <div class="client-card-entete">
+                            <div class="client-identite">
                                 <span class="code-client">
                                     {{ client.codeclient }}
                                 </span>
-                            </td>
 
-                            <td class="nom-client">
-                                {{ client.nom_prenom }}
-                            </td>
+                                <h3>{{ client.nom_prenom }}</h3>
+                            </div>
 
-                            <td>{{ client.contact }}</td>
+                            <div class="actions">
+                                <button
+                                    class="btn-modifier"
+                                    title="Modifier"
+                                    @click="ouvrirModification(client)"
+                                >
+                                    ✏️
+                                </button>
 
-                            <td>{{ client.email || 'Non renseigné' }}</td>
+                                <button
+                                    class="btn-supprimer"
+                                    title="Supprimer"
+                                    @click="supprimerClient(client)"
+                                >
+                                    🗑️
+                                </button>
+                            </div>
+                        </div>
 
-                            <td>{{ client.region }}</td>
+                        <div class="client-card-informations">
+                            <div class="information-client">
+                                <span>Contact</span>
+                                <strong>{{ client.contact || 'Non renseigné' }}</strong>
+                            </div>
 
-                            <td>
-                                <div class="actions">
-                                    <button
-                                        class="btn-modifier"
-                                        title="Modifier"
-                                        @click="ouvrirModification(client)"
-                                    >
-                                        ✏️
-                                    </button>
+                            <div class="information-client">
+                                <span>Numéro CNI</span>
+                                <strong>{{ client.cni || 'Non renseigné' }}</strong>
+                            </div>
 
-                                    <button
-                                        class="btn-supprimer"
-                                        title="Supprimer"
-                                        @click="supprimerClient(client)"
-                                    >
-                                        🗑️
-                                    </button>
-                                </div>
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
+                            <div class="information-client">
+                                <span>E-mail</span>
+                                <strong>{{ client.email || 'Non renseigné' }}</strong>
+                            </div>
 
+                            <div class="information-client">
+                                <span>Région</span>
+                                <strong>{{ client.region || 'Non renseignée' }}</strong>
+                            </div>
+                        </div>
+                    </article>
+                </div>
+
+            </template>
         </section>
 
         <!-- FORMULAIRE MODAL -->
@@ -551,7 +706,6 @@ onMounted(async () => {
 
                 <form @submit.prevent="enregistrerClient">
 
-                    <!-- CODE CLIENT -->
                     <div class="champ">
                         <label>Code client</label>
 
@@ -571,9 +725,7 @@ onMounted(async () => {
                         </small>
                     </div>
 
-                    <!-- NOM ET PRÉNOMS -->
                     <div class="grille-formulaire">
-
                         <div class="champ">
                             <label for="nom">
                                 Nom <span>*</span>
@@ -601,13 +753,11 @@ onMounted(async () => {
                                 required
                             />
                         </div>
-
                     </div>
 
-                    <!-- CONTACT -->
                     <div class="champ">
                         <label for="contact">
-                            Contact <span>*</span>
+                            Contact(Précisement WhatsApp) <span>*</span>
                         </label>
 
                         <input
@@ -619,7 +769,25 @@ onMounted(async () => {
                         />
                     </div>
 
-                    <!-- EMAIL -->
+                    <div class="champ">
+                        <label for="cni">
+                            Numéro CNI
+                            <span class="facultatif">(facultatif)</span>
+                        </label>
+
+                        <input
+                            id="cni"
+                            v-model="formulaire.cni"
+                            type="text"
+                            placeholder="Numéro de la carte nationale d'identité"
+                        />
+
+                        <small>
+                            Vous pouvez laisser ce champ vide si le client
+                            ne possède pas de numéro CNI.
+                        </small>
+                    </div>
+
                     <div class="champ">
                         <label for="email">E-mail</label>
 
@@ -631,7 +799,6 @@ onMounted(async () => {
                         />
                     </div>
 
-                    <!-- REGION -->
                     <div class="champ">
                         <label for="region">
                             Région <span>*</span>
@@ -646,7 +813,6 @@ onMounted(async () => {
                         />
                     </div>
 
-                    <!-- UTILISATEUR CRÉATEUR -->
                     <div class="createur">
                         <div class="createur-icon">👤</div>
 
@@ -656,14 +822,11 @@ onMounted(async () => {
                         </div>
                     </div>
 
-                    <!-- ERREUR FORMULAIRE -->
                     <div v-if="erreur" class="message erreur">
                         {{ erreur }}
                     </div>
 
-                    <!-- BOUTONS -->
                     <div class="boutons-formulaire">
-
                         <button
                             type="button"
                             class="btn-annuler"
@@ -686,7 +849,6 @@ onMounted(async () => {
                                         : 'Créer le client'
                             }}
                         </button>
-
                     </div>
 
                 </form>
@@ -705,9 +867,12 @@ onMounted(async () => {
     padding: 28px;
     min-height: calc(100vh - 68px);
     color: #24382b;
+    width: 100%;
+    max-width: 100%;
 }
 
 /* EN-TÊTE */
+
 .entete {
     display: flex;
     align-items: center;
@@ -739,6 +904,7 @@ onMounted(async () => {
     align-items: center;
     gap: 8px;
     transition: .2s;
+    white-space: nowrap;
 }
 
 .btn-ajouter:hover,
@@ -751,6 +917,7 @@ onMounted(async () => {
 }
 
 /* STATISTIQUES */
+
 .statistiques {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -776,6 +943,7 @@ onMounted(async () => {
     display: grid;
     place-items: center;
     font-size: 22px;
+    flex-shrink: 0;
 }
 
 .stat-icon.vert {
@@ -798,6 +966,7 @@ onMounted(async () => {
 }
 
 /* MESSAGES */
+
 .message {
     padding: 13px 15px;
     border-radius: 8px;
@@ -806,6 +975,7 @@ onMounted(async () => {
     align-items: center;
     gap: 10px;
     font-size: 13px;
+    overflow-wrap: anywhere;
 }
 
 .message button {
@@ -828,13 +998,16 @@ onMounted(async () => {
     border: 1px solid #c7e9d0;
 }
 
-/* TABLEAU */
+/* CONTENEUR DU TABLEAU */
+
 .conteneur-tableau {
     background: white;
     border: 1px solid #e1eae2;
     border-radius: 12px;
     overflow: hidden;
     box-shadow: 0 3px 12px rgba(25, 70, 40, .04);
+    width: 100%;
+    min-width: 0;
 }
 
 .tableau-entete {
@@ -861,16 +1034,24 @@ onMounted(async () => {
     display: flex;
     align-items: center;
     gap: 8px;
-    width: 280px;
+    width: 360px;
+    max-width: 100%;
     padding: 10px 13px;
     background: #f5f8f5;
     border: 1px solid #e1eae2;
     border-radius: 8px;
+    min-width: 0;
+}
+
+.recherche:focus-within {
+    border-color: #168342;
+    box-shadow: 0 0 0 3px rgba(22, 131, 66, .08);
 }
 
 .recherche span {
     font-size: 20px;
     color: #718276;
+    flex-shrink: 0;
 }
 
 .recherche input {
@@ -878,9 +1059,16 @@ onMounted(async () => {
     outline: none;
     background: transparent;
     width: 100%;
+    min-width: 0;
     font-size: 13px;
     color: #24382b;
 }
+
+.recherche input::placeholder {
+    color: #a0aca2;
+}
+
+/* TABLEAU ORDINATEUR */
 
 .tableau-responsive {
     width: 100%;
@@ -890,7 +1078,7 @@ onMounted(async () => {
 table {
     width: 100%;
     border-collapse: collapse;
-    min-width: 850px;
+    min-width: 1050px;
 }
 
 thead {
@@ -903,6 +1091,7 @@ th {
     font-size: 12px;
     color: #56715d;
     font-weight: 600;
+    white-space: nowrap;
 }
 
 td {
@@ -917,6 +1106,7 @@ tbody tr:hover {
 }
 
 .code-client {
+    display: inline-block;
     background: #e7f5eb;
     color: #176b3a;
     padding: 6px 9px;
@@ -930,14 +1120,18 @@ tbody tr:hover {
     font-weight: 600;
 }
 
+/* ACTIONS */
+
 .actions {
     display: flex;
+    align-items: center;
     gap: 8px;
+    flex-shrink: 0;
 }
 
 .actions button {
-    width: 32px;
-    height: 32px;
+    width: 34px;
+    height: 34px;
     border: none;
     border-radius: 6px;
     cursor: pointer;
@@ -960,7 +1154,14 @@ tbody tr:hover {
     background: #ffdada;
 }
 
+/* CARTES MOBILE */
+
+.clients-mobile {
+    display: none;
+}
+
 /* ÉTATS VIDES */
+
 .chargement,
 .vide {
     text-align: center;
@@ -979,6 +1180,7 @@ tbody tr:hover {
 }
 
 /* MODAL */
+
 .modal-overlay {
     position: fixed;
     inset: 0;
@@ -1031,6 +1233,7 @@ tbody tr:hover {
 }
 
 /* CHAMPS */
+
 .champ {
     display: flex;
     flex-direction: column;
@@ -1044,8 +1247,14 @@ tbody tr:hover {
     color: #405a47;
 }
 
-.champ label span {
+.champ label span:not(.facultatif) {
     color: #dc4545;
+}
+
+.champ label .facultatif {
+    color: #89968c;
+    font-size: 11px;
+    font-weight: 400;
 }
 
 .champ input {
@@ -1089,6 +1298,7 @@ tbody tr:hover {
 }
 
 /* UTILISATEUR CRÉATEUR */
+
 .createur {
     display: flex;
     align-items: center;
@@ -1109,6 +1319,7 @@ tbody tr:hover {
     display: grid;
     place-items: center;
     font-size: 18px;
+    flex-shrink: 0;
 }
 
 .createur div:last-child {
@@ -1128,6 +1339,7 @@ tbody tr:hover {
 }
 
 /* BOUTONS FORMULAIRE */
+
 .boutons-formulaire {
     display: flex;
     justify-content: flex-end;
@@ -1144,7 +1356,8 @@ tbody tr:hover {
     transition: .2s;
 }
 
-.boutons-formulaire button:disabled {
+.boutons-formulaire button:disabled,
+.btn-fermer:disabled {
     opacity: .6;
     cursor: not-allowed;
 }
@@ -1165,8 +1378,29 @@ tbody tr:hover {
     border: none;
 }
 
-/* RESPONSIVE */
-@media screen and (max-width: 700px) {
+/* TABLETTE */
+
+@media screen and (max-width: 1050px) {
+    .page-clients {
+        padding: 22px 16px;
+    }
+
+    .tableau-entete {
+        flex-wrap: wrap;
+    }
+
+    .recherche {
+        width: 100%;
+    }
+
+    .tableau-responsive {
+        overflow-x: auto;
+    }
+}
+
+/* MOBILE */
+
+@media screen and (max-width: 768px) {
     .page-clients {
         padding: 17px 12px;
     }
@@ -1176,27 +1410,150 @@ tbody tr:hover {
         flex-direction: column;
     }
 
+    .entete h1 {
+        font-size: 22px;
+    }
+
+    .btn-ajouter {
+        width: 100%;
+        justify-content: center;
+    }
+
     .statistiques {
         grid-template-columns: 1fr;
         gap: 10px;
     }
 
+    .stat-card {
+        padding: 15px;
+    }
+
     .tableau-entete {
         flex-direction: column;
         align-items: stretch;
+        padding: 16px;
     }
 
     .recherche {
         width: 100%;
     }
 
-    .grille-formulaire {
-        grid-template-columns: 1fr;
-        gap: 0;
+    /* Masquer le tableau sur mobile */
+    .tableau-responsive {
+        display: none;
+    }
+
+    /* Afficher les cartes */
+    .clients-mobile {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: 12px;
+    }
+
+    .client-card {
+        width: 100%;
+        min-width: 0;
+        background: #ffffff;
+        border: 1px solid #e1eae2;
+        border-radius: 10px;
+        padding: 15px;
+        box-shadow: 0 2px 8px rgba(25, 70, 40, .04);
+    }
+
+    .client-card-entete {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 10px;
+        padding-bottom: 13px;
+        border-bottom: 1px solid #edf1ed;
+    }
+
+    .client-identite {
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+    }
+
+    .client-identite h3 {
+        color: #263e2d;
+        font-size: 14px;
+        font-weight: 700;
+        overflow-wrap: anywhere;
+    }
+
+    .client-card-informations {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px 10px;
+        padding-top: 14px;
+    }
+
+    .information-client {
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+    }
+
+    .information-client span {
+        color: #89968c;
+        font-size: 11px;
+    }
+
+    .information-client strong {
+        color: #405a47;
+        font-size: 12px;
+        font-weight: 600;
+        overflow-wrap: anywhere;
+        word-break: break-word;
+    }
+
+    .client-card .actions button {
+        width: 32px;
+        height: 32px;
+    }
+
+    .modal-overlay {
+        align-items: flex-start;
+        padding: 12px;
     }
 
     .modal {
         padding: 19px;
+        margin: auto;
+    }
+}
+
+/* PETITS TÉLÉPHONES */
+
+@media screen and (max-width: 380px) {
+    .page-clients {
+        padding: 14px 9px;
+    }
+
+    .client-card {
+        padding: 12px;
+    }
+
+    .client-card-entete {
+        flex-wrap: wrap;
+    }
+
+    .client-card-informations {
+        grid-template-columns: 1fr;
+    }
+
+    .client-identite h3 {
+        font-size: 13px;
+    }
+
+    .grille-formulaire {
+        grid-template-columns: 1fr;
+        gap: 0;
     }
 
     .boutons-formulaire {

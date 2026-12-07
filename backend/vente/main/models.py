@@ -434,6 +434,7 @@ class Contrat(models.Model):
 # 10. VERSEMENT
 # ==========================================================
 
+
 class Versement(models.Model):
 
     MODE_PAIEMENT = [
@@ -443,80 +444,329 @@ class Versement(models.Model):
         ("MOBILE_MONEY", "Mobile Money"),
     ]
 
+    LIEUX_VERSEMENT = [
+        ("DIVO", "Divo"),
+        ("BOUAKE", "Bouaké"),
+        ("DABOU", "Dabou"),
+        ("LA_ME", "La Mé"),
+    ]
+
+    TYPES_PIECE = [
+        ("CNI", "Carte nationale d'identité"),
+        ("PASSEPORT", "Passeport"),
+        ("PERMIS", "Permis de conduire"),
+        ("CARTE_PRO", "Carte professionnelle"),
+        ("AUTRE", "Autre"),
+    ]
+
+    STATUT = [
+        ("VALIDE", "Validé"),
+        ("ANNULE", "Annulé"),
+    ]
+
+    # Identifiant automatique Django
+    id = models.AutoField(primary_key=True)
+
+    # Numéro généré automatiquement : VERS-1, VERS-2...
     numversement = models.CharField(
         max_length=30,
-        primary_key=True
+        unique=True,
+        editable=False,
+        blank=True,
+        null=True
     )
 
-    dateversement = models.DateField(auto_now_add=True)
-    heureversement = models.TimeField(null=True, blank=True)
+    # Date et heure automatiques
+    dateversement = models.DateField(
+        auto_now_add=True
+    )
 
+    heureversement = models.TimeField(
+        auto_now_add=True
+    )
+
+    # Montant du versement
     montant_verse = models.DecimalField(
         max_digits=14,
         decimal_places=2,
-        validators=[MinValueValidator(1)]
+        validators=[MinValueValidator(Decimal("1.00"))]
     )
 
+    # Mode de paiement
     modepaiement = models.CharField(
         max_length=30,
         choices=MODE_PAIEMENT
     )
 
-    reference = models.CharField(
+    # Informations du chèque
+    numero_cheque = models.CharField(
         max_length=100,
-        blank=True,
-        null=True
+        null=True,
+        blank=True
     )
 
-    lieu = models.CharField(
+    # Banque
+    nom_banque = models.CharField(
         max_length=150,
-        blank=True,
-        null=True
+        null=True,
+        blank=True
     )
 
-    observation = models.TextField(blank=True, null=True)
+    # Informations du virement
+    numero_ordre_versement = models.CharField(
+        max_length=100,
+        null=True,
+        blank=True
+    )
 
+    date_ordre_versement = models.DateField(
+        null=True,
+        blank=True
+    )
+
+    # Lieu du versement
+    lieu = models.CharField(
+        max_length=30,
+        choices=LIEUX_VERSEMENT
+    )
+
+    # Pièce justificative
+    piece = models.CharField(
+    max_length=30,
+    choices=TYPES_PIECE,
+    null=True,
+    blank=True
+    )
+
+    numero_piece = models.CharField(
+    max_length=100,
+    null=True,
+    blank=True
+    )
+    
+
+    # Observation
+    observation = models.TextField(
+        null=True,
+        blank=True
+    )
+
+    # Contrat concerné
     contrat = models.ForeignKey(
-        Contrat,
+        "Contrat",
         on_delete=models.PROTECT,
         related_name="versements"
     )
 
+    # Caissier connecté
     utilisateur = models.ForeignKey(
-        Utilisateur,
+        "Utilisateur",
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
         related_name="versements"
     )
 
+    # CSAF
     personnel = models.ForeignKey(
-        Personnel,
+        "Personnel",
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
         related_name="versements"
     )
+
+    # Statut du versement
+    statut = models.CharField(
+        max_length=20,
+        choices=STATUT,
+        default="VALIDE"
+    )
+
+    class Meta:
+        db_table = "versement"
+        ordering = ["-dateversement", "-heureversement"]
+        verbose_name = "Versement"
+        verbose_name_plural = "Versements"
 
     def clean(self):
-        if self.contrat_id and self.montant_verse:
-            deja_verse = self.contrat.cumul_versement
+        super().clean()
 
-            if self.pk:
-                ancien = Versement.objects.filter(
-                    pk=self.pk
-                ).first()
+        erreurs = {}
 
-                if ancien:
-                    deja_verse -= ancien.montant_verse
+        # Vérifier le montant par rapport au reste à payer
+        if self.contrat_id and self.montant_verse is not None:
 
-            if deja_verse + self.montant_verse > self.contrat.montant_total:
-                raise ValidationError(
-                    "Le montant du versement dépasse le reste à payer."
+            contrat = self.contrat
+
+            total_autres = Versement.objects.filter(
+                contrat_id=self.contrat_id,
+                statut="VALIDE"
+            ).exclude(
+                pk=self.pk
+            ).aggregate(
+                total=Sum("montant_verse")
+            )["total"] or Decimal("0.00")
+
+            if self.statut == "VALIDE":
+                reste = contrat.montant_total - total_autres
+
+                if self.montant_verse > reste:
+                    erreurs["montant_verse"] = (
+                        "Le montant du versement dépasse le reste à payer."
+                    )
+
+        # Vérifier les informations du chèque
+        if self.modepaiement == "CHEQUE":
+            if not self.numero_cheque:
+                erreurs["numero_cheque"] = (
+                    "Le numéro du chèque est obligatoire."
                 )
 
+            if not self.nom_banque:
+                erreurs["nom_banque"] = (
+                    "Le nom de la banque est obligatoire."
+                )
+
+        # Vérifier les informations du virement
+        if self.modepaiement == "VIREMENT":
+            if not self.numero_ordre_versement:
+                erreurs["numero_ordre_versement"] = (
+                    "Le numéro d'ordre de versement est obligatoire."
+                )
+
+            if not self.nom_banque:
+                erreurs["nom_banque"] = (
+                    "Le nom de la banque est obligatoire."
+                )
+
+            if not self.date_ordre_versement:
+                erreurs["date_ordre_versement"] = (
+                    "La date d'ordre de versement est obligatoire."
+                )
+
+        if erreurs:
+            raise ValidationError(erreurs)
+
+    def actualiser_contrat(self):
+        """
+        Recalculer le cumul des versements valides
+        et le reste à payer du contrat.
+        """
+
+        contrat = Contrat.objects.select_for_update().get(
+            pk=self.contrat_id
+        )
+
+        cumul = Versement.objects.filter(
+            contrat_id=self.contrat_id,
+            statut="VALIDE"
+        ).aggregate(
+            total=Sum("montant_verse")
+        )["total"] or Decimal("0.00")
+
+        contrat.cumul_versement = cumul
+
+        contrat.reste_a_payer = max(
+            contrat.montant_total - cumul,
+            Decimal("0.00")
+        )
+
+        contrat.save(
+            update_fields=[
+                "cumul_versement",
+                "reste_a_payer"
+            ]
+        )
+
+    @transaction.atomic
+    def save(self, *args, **kwargs):
+
+        ancien = None
+
+        if self.pk:
+            ancien = Versement.objects.filter(
+                pk=self.pk
+            ).first()
+
+        # Empêcher de déplacer un versement vers un autre contrat
+        if ancien and ancien.contrat_id != self.contrat_id:
+            raise ValidationError(
+                "Le contrat d'un versement existant ne peut pas être modifié."
+            )
+
+        # Verrouiller le contrat pendant l'enregistrement
+        contrat = Contrat.objects.select_for_update().get(
+            pk=self.contrat_id
+        )
+
+        self.contrat = contrat
+
+        # Valider les données avant enregistrement
+        self.full_clean()
+
+        super().save(*args, **kwargs)
+
+        # Générer le numéro après obtention de l'identifiant
+        if not self.numversement:
+            self.numversement = f"VERS-{self.pk}"
+
+            super().save(
+                update_fields=["numversement"]
+            )
+
+        # Actualiser les montants du contrat
+        self.actualiser_contrat()
+
+    @transaction.atomic
+    def delete(self, *args, **kwargs):
+
+        if self.statut == "VALIDE":
+            raise ValidationError(
+                "Un versement validé ne peut pas être supprimé. "
+                "Il doit être annulé."
+            )
+
+        contrat_id = self.contrat_id
+
+        Contrat.objects.select_for_update().get(
+            pk=contrat_id
+        )
+
+        resultat = super().delete(*args, **kwargs)
+
+        self.contrat_id = contrat_id
+        self.actualiser_contrat()
+
+        return resultat
+
+    def annuler(self):
+        """
+        Annuler un versement sans le supprimer.
+        """
+
+        if self.statut == "ANNULE":
+            raise ValidationError(
+                "Ce versement est déjà annulé."
+            )
+
+        with transaction.atomic():
+
+            Contrat.objects.select_for_update().get(
+                pk=self.contrat_id
+            )
+
+            self.statut = "ANNULE"
+
+            super().save(
+                update_fields=["statut"]
+            )
+
+            self.actualiser_contrat()
+
     def __str__(self):
-        return self.numversement
+        return self.numversement or f"Versement {self.pk}"
+
 
 
 # ==========================================================

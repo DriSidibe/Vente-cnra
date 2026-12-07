@@ -4,6 +4,11 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { apiGet, apiPost } from '@/utils/scripts/api'
 import { utilisateur } from '@/utils/scripts/auth'
 import { useRoute } from 'vue-router'
+import CustomSelect from '@/components/subcomponents/customSelect.vue'
+
+/* =====================================================
+   INTERFACES
+===================================================== */
 
 interface Client {
     id: number
@@ -31,7 +36,29 @@ interface Personnel {
 }
 
 interface Contrat {
-    numcontrat?: string
+    id?: number
+    numcontrat: string
+    datecontrat: string
+    typevente: string
+    modepaiement: string
+    client: number | Client
+    produit: number | Produit
+    quantite: number
+    prix_unitaire: number
+    montant_total: number
+    pourcentage_securite?: number
+    volant_securite?: number
+    remise?: number
+    frais_timbre?: number
+    date_rdv_livraison?: string
+    observation?: string
+    cdex?: number | Personnel
+    directeur_station?: number | Personnel
+    honore: boolean
+    cumul_versement?: number
+    reste_a_payer?: number
+    cumul_livraison?: number
+    reste_a_livrer?: number
 }
 
 interface FormulaireContrat {
@@ -44,14 +71,16 @@ interface FormulaireContrat {
     quantite: number
     pourcentage_securite: number
     volant_securite: number
-    remise: number
     frais_timbre: number
     date_rdv_livraison: string
     observation: string
     cdex: string
     directeur_station: string
-    honore: boolean
 }
+
+/* =====================================================
+   ÉTATS GÉNÉRAUX
+===================================================== */
 
 const route = useRoute()
 
@@ -66,109 +95,264 @@ const enregistrement = ref(false)
 const erreur = ref('')
 const succes = ref('')
 
-const cumulVersement = ref(0)
-const cumulLivraison = ref(0)
+const afficherFormulaire = ref(false)
 
-/* FORMULAIRE */
-const formulaire = ref<FormulaireContrat>({
-    numcontrat: 'CONT-000001',
-    datecontrat: new Date().toISOString().slice(0, 10),
+/* =====================================================
+   RECHERCHE ET CALENDRIER
+===================================================== */
 
-    typevente: 'LOCAL',
-    modepaiement: 'ESPECES',
+type Periode =
+    | 'TOUS'
+    | 'AUJOURD_HUI'
+    | 'SEMAINE'
+    | 'MOIS'
+    | 'TRIMESTRE'
+    | 'SEMESTRE'
+    | 'ANNEE'
+    | 'DATE_PRECISE'
 
-    client: '',
-    produit: '',
+const rechercheContrat = ref('')
+const calendrierOuvert = ref(false)
+const periodeSelectionnee = ref<Periode>('TOUS')
+const datePreciseSelectionnee = ref('')
 
-    quantite: 1,
+const periodes: { valeur: Periode; libelle: string }[] = [
+    { valeur: 'TOUS', libelle: 'Tous les contrats' },
+    { valeur: 'AUJOURD_HUI', libelle: "Aujourd'hui" },
+    { valeur: 'SEMAINE', libelle: 'Une semaine' },
+    { valeur: 'MOIS', libelle: 'Un mois' },
+    { valeur: 'TRIMESTRE', libelle: 'Un trimestre' },
+    { valeur: 'SEMESTRE', libelle: 'Un semestre' },
+    { valeur: 'ANNEE', libelle: 'Une année' },
+    { valeur: 'DATE_PRECISE', libelle: 'Une date précise' }
+]
 
-    pourcentage_securite: 0,
-    volant_securite: 0,
+/* =====================================================
+   FORMULAIRE CONTRAT
+===================================================== */
 
-    remise: 0,
-    frais_timbre: 0,
+function creerFormulaireVide(): FormulaireContrat {
+    return {
+        numcontrat: '',
+        datecontrat: new Date().toISOString().slice(0, 10),
+        typevente: 'LOCAL',
+        modepaiement: 'ESPECES',
+        client: '',
+        produit: '',
+        quantite: 1,
+        pourcentage_securite: 0,
+        volant_securite: 0,
+        frais_timbre: 0,
+        date_rdv_livraison: '',
+        observation: '',
+        cdex: '',
+        directeur_station: ''
+    }
+}
 
-    date_rdv_livraison: '',
-    observation: '',
+const formulaire = ref<FormulaireContrat>(creerFormulaireVide())
 
-    cdex: '',
-    directeur_station: '',
+/* =====================================================
+   UTILISATEUR CONNECTÉ
+===================================================== */
 
-    honore: false
-})
-
-/* UTILISATEUR CONNECTÉ */
 const commisVente = computed(() => {
-    const u = utilisateur.value
+    const u = utilisateur.value as any
 
     if (!u) return 'Utilisateur non identifié'
 
-    return `${u.first_name ?? ''} ${u.last_name ?? ''}`.trim()
-        || u.username
+    const prenom = u.first_name ?? u.prenom ?? ''
+    const nom = u.last_name ?? u.nom ?? ''
+
+    const nomComplet = `${prenom} ${nom}`.trim()
+
+    return nomComplet ||
+        u.username ||
+        u.nom_utilisateur ||
+        'Utilisateur connecté'
 })
 
-/* CLIENT SÉLECTIONNÉ */
-const clientSelectionne = computed(() => {
-    return clients.value.find(
+/* =====================================================
+   EXTRACTION DES LISTES DEPUIS L'API
+===================================================== */
+
+function extraireListe<T>(reponse: unknown): T[] {
+    if (Array.isArray(reponse)) {
+        return reponse as T[]
+    }
+
+    if (reponse && typeof reponse === 'object') {
+        const objet = reponse as Record<string, any>
+
+        if (Array.isArray(objet.results)) {
+            return objet.results as T[]
+        }
+
+        if (Array.isArray(objet.data)) {
+            return objet.data as T[]
+        }
+
+        if (objet.data && Array.isArray(objet.data.results)) {
+            return objet.data.results as T[]
+        }
+    }
+
+    return []
+}
+
+/* =====================================================
+   CHARGEMENT DES DONNÉES
+===================================================== */
+
+async function chargerDonnees(): Promise<boolean> {
+    chargement.value = true
+    erreur.value = ''
+
+    try {
+        const [
+            reponseClients,
+            reponseProduits,
+            reponsePersonnels,
+            reponseContrats
+        ] = await Promise.all([
+            apiGet<unknown>('/clients/'),
+            apiGet<unknown>('/produits/'),
+            apiGet<unknown>('/personnels/'),
+            apiGet<unknown>('/contrats/')
+        ])
+
+        clients.value = extraireListe<Client>(reponseClients)
+        produits.value = extraireListe<Produit>(reponseProduits)
+
+        personnels.value = extraireListe<Personnel>(reponsePersonnels)
+            .filter(personnel => personnel.actif)
+
+        contrats.value = extraireListe<Contrat>(reponseContrats)
+
+        return true
+
+    } catch (e) {
+        console.error('Erreur chargement des contrats :', e)
+
+        erreur.value = e instanceof Error
+            ? e.message
+            : 'Impossible de charger les données.'
+
+        return false
+
+    } finally {
+        chargement.value = false
+    }
+}
+
+/* =====================================================
+   SÉLECTION DU CLIENT ET DU PRODUIT
+===================================================== */
+
+const clientSelectionne = computed(() =>
+    clients.value.find(
         client => client.codeclient === formulaire.value.client
-    )
-})
-
-/* PRODUIT SÉLECTIONNÉ */
-const produitSelectionne = computed(() => {
-    return produits.value.find(
-        produit => produit.codeproduit === formulaire.value.produit
-    )
-})
-
-/* CDEX SÉLECTIONNÉ */
-const cdexSelectionne = computed(() => {
-    return personnels.value.find(
-        personnel => String(personnel.id) === formulaire.value.cdex
-    )
-})
-
-/* DIRECTEUR SÉLECTIONNÉ */
-const directeurSelectionne = computed(() => {
-    return personnels.value.find(
-        personnel =>
-            String(personnel.id) === formulaire.value.directeur_station
-    )
-})
-
-/* PRIX UNITAIRE SELON LE TYPE DE VENTE */
-const prixUnitaire = computed(() => {
-    const produit = produitSelectionne.value
-
-    if (!produit) return 0
-
-    return formulaire.value.typevente === 'LOCAL'
-        ? Number(produit.prix_unitaire_local)
-        : Number(produit.prix_unitaire_externe)
-})
-
-/* MONTANT HORS TAXE */
-const montantHT = computed(() => {
-    return prixUnitaire.value * Number(formulaire.value.quantite || 0)
-})
-
-/* VOLANT DE SÉCURITÉ */
-watch(
-    () => formulaire.value.pourcentage_securite,
-    valeur => {
-        formulaire.value.volant_securite = Number(valeur) * 2
-    },
-    { immediate: true }
+    ) ?? null
 )
 
-/* MONTANT DE LA REMISE */
-const montantRemise = computed(() => {
-    return montantHT.value
-        * formulaire.value.volant_securite
-        / 100
+const produitSelectionne = computed(() =>
+    produits.value.find(
+        produit => produit.codeproduit === formulaire.value.produit
+    ) ?? null
+)
+
+const cdexSelectionne = computed(() =>
+    personnels.value.find(
+        personnel => personnel.id === Number(formulaire.value.cdex)
+    ) ?? null
+)
+
+const directeurSelectionne = computed(() =>
+    personnels.value.find(
+        personnel => personnel.id === Number(formulaire.value.directeur_station)
+    ) ?? null
+)
+
+/* =====================================================
+   CALCULS FINANCIERS
+===================================================== */
+
+const prixUnitaire = computed(() => {
+    if (!produitSelectionne.value) return 0
+
+    return formulaire.value.typevente === 'LOCAL'
+        ? Number(produitSelectionne.value.prix_unitaire_local)
+        : Number(produitSelectionne.value.prix_unitaire_externe)
 })
 
-/* FRAIS DE TIMBRE */
+const montantHT = computed(() =>
+    prixUnitaire.value * Number(formulaire.value.quantite || 0)
+)
+
+const montantVolantSecurite = computed(() =>
+    Number(formulaire.value.pourcentage_securite || 0) * 2
+)
+
+const montantRemise = computed(() =>
+    montantHT.value * montantVolantSecurite.value / 100
+)
+
+const montantTotal = computed(() =>
+    montantHT.value -
+    montantRemise.value +
+    Number(formulaire.value.frais_timbre || 0)
+)
+
+/* =====================================================
+   SUIVI DU CONTRAT
+===================================================== */
+
+const cumulVersement = computed(() => 0)
+
+const resteAPayer = computed(() =>
+    montantTotal.value - cumulVersement.value
+)
+
+const cumulLivraison = computed(() => 0)
+
+const resteALivrer = computed(() =>
+    Number(formulaire.value.quantite || 0) - cumulLivraison.value
+)
+
+/* =====================================================
+   CONTRÔLE DU STOCK
+===================================================== */
+
+const stockInsuffisant = computed(() => {
+    if (!produitSelectionne.value) return false
+
+    return Number(formulaire.value.quantite) >
+        Number(produitSelectionne.value.stockdisponible)
+})
+
+/* =====================================================
+   FORMATAGE DES MONTANTS
+===================================================== */
+
+function monnaie(valeur: number): string {
+    return new Intl.NumberFormat('fr-FR', {
+        style: 'currency',
+        currency: 'XOF',
+        maximumFractionDigits: 0
+    }).format(Number(valeur || 0))
+}
+
+/* =====================================================
+   OBSERVATION DES CHANGEMENTS
+===================================================== */
+
+watch(
+    () => formulaire.value.pourcentage_securite,
+    () => {
+        formulaire.value.volant_securite = montantVolantSecurite.value
+    }
+)
+
 watch(
     () => formulaire.value.modepaiement,
     mode => {
@@ -178,150 +362,6 @@ watch(
     }
 )
 
-/* MONTANT TOTAL */
-const montantTotal = computed(() => {
-    return montantHT.value
-        - montantRemise.value
-        + Number(formulaire.value.frais_timbre || 0)
-})
-
-/* RESTE À PAYER */
-const resteAPayer = computed(() => {
-    return Math.max(0, montantTotal.value - cumulVersement.value)
-})
-
-/* RESTE À LIVRER */
-const resteALivrer = computed(() => {
-    return Math.max(
-        0,
-        Number(formulaire.value.quantite) - cumulLivraison.value
-    )
-})
-
-/* FORMAT MONÉTAIRE */
-function monnaie(valeur: number): string {
-    return new Intl.NumberFormat('fr-FR', {
-        style: 'decimal',
-        maximumFractionDigits: 0
-    }).format(Number(valeur || 0)) + ' FCFA'
-}
-
-/* EXTRACTION DES LISTES DE L'API */
-function extraireListe<T>(reponse: unknown): T[] {
-    if (Array.isArray(reponse)) {
-        return reponse as T[]
-    }
-
-    if (reponse && typeof reponse === 'object') {
-        const objet = reponse as Record<string, unknown>
-
-        if (Array.isArray(objet.results)) {
-            return objet.results as T[]
-        }
-
-        if (Array.isArray(objet.data)) {
-            return objet.data as T[]
-        }
-    }
-
-    return []
-}
-
-/* GÉNÉRATION DU NUMÉRO DE CONTRAT */
-function genererNumeroContrat() {
-    let maximum = 0
-
-    contrats.value.forEach(contrat => {
-        const correspondance = contrat.numcontrat?.match(/^CONT-(\d+)$/)
-
-        if (correspondance) {
-            maximum = Math.max(maximum, Number(correspondance[1]))
-        }
-    })
-
-    formulaire.value.numcontrat =
-        `CONT-${String(maximum + 1).padStart(6, '0')}`
-}
-
-/* CHARGEMENT DES DONNÉES */
-async function chargerDonnees(): Promise<boolean> {
-    chargement.value = true
-    erreur.value = ''
-
-    try {
-        const [
-            clientsData,
-            produitsData,
-            personnelsData,
-            contratsData
-        ] = await Promise.all([
-            apiGet<unknown>('/clients/'),
-            apiGet<unknown>('/produits/'),
-            apiGet<unknown>('/personnels/'),
-            apiGet<unknown>('/contrats/')
-        ])
-
-        clients.value = extraireListe<Client>(clientsData)
-
-        produits.value = extraireListe<Produit>(produitsData)
-
-        personnels.value = extraireListe<Personnel>(personnelsData)
-            .filter(personnel => personnel.actif)
-
-        contrats.value = extraireListe<Contrat>(contratsData)
-
-        genererNumeroContrat()
-
-        return true
-
-    } catch (e) {
-        console.error('ERREUR CHARGEMENT :', e)
-
-        erreur.value = e instanceof Error
-            ? e.message
-            : 'Impossible de charger les clients, produits et personnels. Vérifiez les API.'
-
-        return false
-
-    } finally {
-        chargement.value = false
-    }
-}
-
-/* RÉCUPÉRATION DU CLIENT TRANSMIS PAR LA PAGE CLIENTS */
-async function chargerClientTransmis() {
-    const codeClient = route.query.client
-
-    if (!codeClient || typeof codeClient !== 'string') {
-        return
-    }
-
-    const clientTrouve = clients.value.find(
-        client => client.codeclient === codeClient
-    )
-
-    if (!clientTrouve) {
-        erreur.value = 'Le client transmis est introuvable.'
-        return
-    }
-
-    formulaire.value.client = clientTrouve.codeclient
-
-    succes.value =
-        `Le client ${clientTrouve.nom_prenom} a été automatiquement sélectionné.`
-}
-
-/* VÉRIFICATION DU STOCK */
-const stockInsuffisant = computed(() => {
-    const produit = produitSelectionne.value
-
-    if (!produit) return false
-
-    return Number(formulaire.value.quantite)
-        > Number(produit.stockdisponible)
-})
-
-/* RÉINITIALISATION DE LA QUANTITÉ LORS DU CHANGEMENT DE PRODUIT */
 watch(
     () => formulaire.value.produit,
     () => {
@@ -329,203 +369,398 @@ watch(
     }
 )
 
-/* VÉRIFICATION DES DONNÉES AVANT ENREGISTREMENT */
-function validerFormulaire(): boolean {
-    if (!clientSelectionne.value) {
-        erreur.value = 'Veuillez sélectionner un client.'
-        return false
+/* =====================================================
+   CLIENT TRANSMIS DEPUIS CLIENTS.VUE
+===================================================== */
+
+function chargerClientTransmis() {
+    const codeClient = route.query.client
+
+    if (!codeClient || Array.isArray(codeClient)) return
+
+    const clientTrouve = clients.value.find(
+        client => client.codeclient === String(codeClient)
+    )
+
+    if (!clientTrouve) {
+        erreur.value = 'Impossible de retrouver le client sélectionné.'
+        return
     }
 
-    if (!produitSelectionne.value) {
-        erreur.value = 'Veuillez sélectionner un produit.'
-        return false
-    }
+    formulaire.value.client = clientTrouve.codeclient
+    afficherFormulaire.value = true
 
-    if (
-        !Number.isInteger(Number(formulaire.value.quantite))
-        || Number(formulaire.value.quantite) <= 0
-    ) {
-        erreur.value = 'La quantité doit être un nombre entier supérieur à zéro.'
-        return false
-    }
-
-    if (stockInsuffisant.value) {
-        erreur.value = 'La quantité demandée dépasse le stock disponible.'
-        return false
-    }
-
-    if (!formulaire.value.cdex) {
-        erreur.value = 'Veuillez sélectionner le CDEX.'
-        return false
-    }
-
-    if (!formulaire.value.directeur_station) {
-        erreur.value = 'Veuillez sélectionner le directeur de station.'
-        return false
-    }
-
-    if (!formulaire.value.date_rdv_livraison) {
-        erreur.value = 'Veuillez renseigner la date du rendez-vous de livraison.'
-        return false
-    }
-
-    if (formulaire.value.pourcentage_securite < 0 ||
-        formulaire.value.pourcentage_securite > 5) {
-        erreur.value = 'Le pourcentage de sécurité doit être compris entre 0 et 5.'
-        return false
-    }
-
-    if (
-        formulaire.value.modepaiement === 'ESPECES'
-        && Number(formulaire.value.frais_timbre) < 0
-    ) {
-        erreur.value = 'Les frais de timbre ne peuvent pas être négatifs.'
-        return false
-    }
-
-    return true
+    succes.value = `Client ${clientTrouve.nom_prenom} sélectionné.`
 }
 
-/* EXTRACTION DES ERREURS API */
-function messageErreurApi(e: unknown): string {
-    if (e instanceof Error) {
-        return e.message
-    }
+/* Surveillance des changements de client dans l'URL */
 
-    if (e && typeof e === 'object') {
-        const objet = e as Record<string, unknown>
-
-        if (objet.response && typeof objet.response === 'object') {
-            const reponse = objet.response as Record<string, unknown>
-            const donnees = reponse.data
-
-            if (donnees && typeof donnees === 'object') {
-                return JSON.stringify(donnees, null, 2)
-            }
+watch(
+    () => route.query.client,
+    () => {
+        if (clients.value.length > 0) {
+            chargerClientTransmis()
         }
     }
+)
 
-    return 'Une erreur est survenue lors de la création du contrat.'
+/* =====================================================
+   FILTRAGE DES CONTRATS
+===================================================== */
+
+function normaliserTexte(valeur: unknown): string {
+    return String(valeur ?? '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim()
 }
 
-/* ENREGISTREMENT DU CONTRAT */
+function dateDebutPeriode(periode: Periode): Date | null {
+    const debut = new Date()
+    debut.setHours(0, 0, 0, 0)
+
+    switch (periode) {
+        case 'TOUS':
+        case 'DATE_PRECISE':
+            return null
+
+        case 'AUJOURD_HUI':
+            return debut
+
+        case 'SEMAINE':
+            debut.setDate(debut.getDate() - 6)
+            return debut
+
+        case 'MOIS':
+            debut.setMonth(debut.getMonth() - 1)
+            return debut
+
+        case 'TRIMESTRE':
+            debut.setMonth(debut.getMonth() - 3)
+            return debut
+
+        case 'SEMESTRE':
+            debut.setMonth(debut.getMonth() - 6)
+            return debut
+
+        case 'ANNEE':
+            debut.setFullYear(debut.getFullYear() - 1)
+            return debut
+
+        default:
+            return null
+    }
+}
+
+function correspondPeriode(dateContrat: string): boolean {
+    if (periodeSelectionnee.value === 'TOUS') return true
+
+    if (!dateContrat) return false
+
+    if (periodeSelectionnee.value === 'DATE_PRECISE') {
+        if (!datePreciseSelectionnee.value) return false
+
+        return dateContrat.slice(0, 10) === datePreciseSelectionnee.value
+    }
+
+    const date = new Date(dateContrat)
+
+    if (Number.isNaN(date.getTime())) return false
+
+    const debut = dateDebutPeriode(periodeSelectionnee.value)
+
+    if (!debut) return true
+
+    const fin = new Date()
+    fin.setHours(23, 59, 59, 999)
+
+    return date >= debut && date <= fin
+}
+
+const contratsFiltres = computed(() => {
+    const terme = normaliserTexte(rechercheContrat.value)
+
+    return [...contrats.value]
+        .filter(contrat => {
+            const correspondRecherche =
+                !terme ||
+                normaliserTexte(contrat.numcontrat).includes(terme)
+
+            return correspondRecherche &&
+                correspondPeriode(contrat.datecontrat)
+        })
+        .sort((a, b) =>
+            new Date(b.datecontrat).getTime() -
+            new Date(a.datecontrat).getTime()
+        )
+})
+
+function choisirPeriode(periode: Periode) {
+    periodeSelectionnee.value = periode
+
+    if (periode === 'DATE_PRECISE') {
+        calendrierOuvert.value = true
+        return
+    }
+
+    calendrierOuvert.value = false
+    datePreciseSelectionnee.value = ''
+}
+
+function choisirDatePrecise() {
+    if (!datePreciseSelectionnee.value) {
+        erreur.value = 'Veuillez sélectionner une date.'
+        return
+    }
+
+    erreur.value = ''
+    periodeSelectionnee.value = 'DATE_PRECISE'
+    calendrierOuvert.value = false
+}
+
+const libellePeriode = computed(() => {
+    if (periodeSelectionnee.value === 'DATE_PRECISE') {
+        if (!datePreciseSelectionnee.value) {
+            return 'Choisir une date'
+        }
+
+        return new Intl.DateTimeFormat('fr-FR', {
+            day: '2-digit',
+            month: 'long',
+            year: 'numeric'
+        }).format(
+            new Date(`${datePreciseSelectionnee.value}T12:00:00`)
+        )
+    }
+
+    return periodes.find(
+        periode => periode.valeur === periodeSelectionnee.value
+    )?.libelle ?? 'Tous les contrats'
+})
+
+/* =====================================================
+   STATISTIQUES
+===================================================== */
+
+const totalContrats = computed(() =>
+    contratsFiltres.value.length
+)
+
+const contratsHonores = computed(() =>
+    contratsFiltres.value.filter(
+        contrat => contrat.honore === true
+    ).length
+)
+
+const contratsNonHonores = computed(() =>
+    contratsFiltres.value.filter(
+        contrat => contrat.honore !== true
+    ).length
+)
+
+/* =====================================================
+   AFFICHAGE DES INFORMATIONS DES CONTRATS
+===================================================== */
+
+function nomClientContrat(contrat: Contrat): string {
+    if (
+        typeof contrat.client === 'object' &&
+        contrat.client !== null
+    ) {
+        return contrat.client.nom_prenom
+    }
+
+    return clients.value.find(
+        client => client.id === Number(contrat.client)
+    )?.nom_prenom ?? 'Client inconnu'
+}
+
+function nomProduitContrat(contrat: Contrat): string {
+    if (
+        typeof contrat.produit === 'object' &&
+        contrat.produit !== null
+    ) {
+        return contrat.produit.designationprod
+    }
+
+    return produits.value.find(
+        produit => produit.id === Number(contrat.produit)
+    )?.designationprod ?? 'Produit inconnu'
+}
+
+function dateLisible(date: string): string {
+    if (!date) return 'Non renseignée'
+
+    const valeur = new Date(date)
+
+    if (Number.isNaN(valeur.getTime())) return date
+
+    return new Intl.DateTimeFormat('fr-FR', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric'
+    }).format(valeur)
+}
+
+/* =====================================================
+   NAVIGATION ENTRE LES VUES
+===================================================== */
+
+function nouveauContrat() {
+    erreur.value = ''
+    succes.value = ''
+
+    reinitialiserFormulaire()
+
+    afficherFormulaire.value = true
+
+    chargerClientTransmis()
+}
+
+async function retournerListe() {
+    afficherFormulaire.value = false
+    erreur.value = ''
+    succes.value = ''
+
+    await chargerDonnees()
+}
+
+/* =====================================================
+   RÉINITIALISATION DU FORMULAIRE
+===================================================== */
+
+function reinitialiserFormulaire() {
+    formulaire.value = creerFormulaireVide()
+}
+
+/* =====================================================
+   ENREGISTREMENT DU CONTRAT
+===================================================== */
+
 async function enregistrerContrat() {
     erreur.value = ''
     succes.value = ''
 
-    if (!validerFormulaire()) {
+    if (!clientSelectionne.value) {
+        erreur.value = 'Veuillez sélectionner un client.'
         return
+    }
+
+    if (!produitSelectionne.value) {
+        erreur.value = 'Veuillez sélectionner un produit.'
+        return
+    }
+
+    if (Number(formulaire.value.quantite) <= 0) {
+        erreur.value = 'La quantité doit être supérieure à zéro.'
+        return
+    }
+
+    if (stockInsuffisant.value) {
+        erreur.value = 'La quantité demandée dépasse le stock disponible.'
+        return
+    }
+
+    if (!cdexSelectionne.value) {
+        erreur.value = 'Veuillez sélectionner le CDEX.'
+        return
+    }
+
+    if (!directeurSelectionne.value) {
+        erreur.value = 'Veuillez sélectionner le directeur de station.'
+        return
+    }
+
+    if (!formulaire.value.date_rdv_livraison) {
+        erreur.value = 'Veuillez renseigner la date de rendez-vous de livraison.'
+        return
+    }
+
+    if (
+        formulaire.value.pourcentage_securite < 0 ||
+        formulaire.value.pourcentage_securite > 5
+    ) {
+        erreur.value = 'Le pourcentage de sécurité doit être compris entre 0 et 5.'
+        return
+    }
+
+    const donnees = {
+        typevente: formulaire.value.typevente,
+        modepaiement: formulaire.value.modepaiement,
+
+        client: clientSelectionne.value.id,
+        produit: produitSelectionne.value.id,
+
+        quantite: Number(formulaire.value.quantite),
+        prix_unitaire: prixUnitaire.value,
+
+        pourcentage_securite: Number(
+            formulaire.value.pourcentage_securite
+        ),
+
+        frais_timbre: Number(formulaire.value.frais_timbre),
+
+        date_rdv_livraison: formulaire.value.date_rdv_livraison,
+        observation: formulaire.value.observation,
+
+        cdex: Number(formulaire.value.cdex),
+        directeur_station: Number(formulaire.value.directeur_station)
     }
 
     enregistrement.value = true
 
     try {
-        /*
-         * Les champs calculés par Django ne sont pas envoyés :
-         * datecontrat, volant_securite, remise,
-         * montant_total, honore et utilisateur.
-         */
+        // Django génère automatiquement le numéro du contrat.
+        const reponse = await apiPost<any>('/contrats/', donnees)
 
-        const donnees = {
-            numcontrat: formulaire.value.numcontrat,
+        const numeroCree =
+            reponse?.numcontrat ??
+            reponse?.data?.numcontrat ??
+            ''
 
-            typevente: formulaire.value.typevente,
-            modepaiement: formulaire.value.modepaiement,
-
-            client: clientSelectionne.value!.id,
-            produit: produitSelectionne.value!.id,
-
-            quantite: Number(formulaire.value.quantite),
-            prix_unitaire: prixUnitaire.value,
-
-            pourcentage_securite: Number(
-                formulaire.value.pourcentage_securite
-            ),
-
-            frais_timbre: Number(
-                formulaire.value.frais_timbre
-            ),
-
-            date_rdv_livraison:
-                formulaire.value.date_rdv_livraison,
-
-            observation:
-                formulaire.value.observation.trim(),
-
-            cdex: Number(formulaire.value.cdex),
-
-            directeur_station:
-                Number(formulaire.value.directeur_station)
-        }
-
-        console.log('DONNÉES DU CONTRAT :', donnees)
-
-        /* ENVOI À DJANGO */
-        await apiPost('/contrats/', donnees)
-
-        succes.value = 'Contrat enregistré avec succès.'
-
-        /* ACTUALISATION DES DONNÉES */
         const rechargementReussi = await chargerDonnees()
 
-        if (rechargementReussi) {
-            reinitialiserFormulaire()
+        afficherFormulaire.value = false
+        rechercheContrat.value = ''
+        periodeSelectionnee.value = 'TOUS'
+        datePreciseSelectionnee.value = ''
+
+        if (!rechargementReussi) {
+            succes.value = numeroCree
+                ? `Contrat ${numeroCree} enregistré. La liste n’a pas pu être actualisée.`
+                : 'Contrat enregistré, mais la liste n’a pas pu être actualisée.'
+            return
         }
 
-    } catch (e) {
-        console.error('ERREUR CONTRAT :', e)
+        succes.value = numeroCree
+            ? `Contrat ${numeroCree} enregistré avec succès.`
+            : 'Contrat enregistré avec succès.'
 
-        erreur.value = messageErreurApi(e)
+        reinitialiserFormulaire()
+
+    } catch (e: any) {
+        console.error('Erreur création contrat :', e)
+        console.error('Détails de la réponse :', e?.response?.data)
+
+        erreur.value =
+            e?.message ||
+            'Une erreur est survenue lors de l’enregistrement du contrat.'
 
     } finally {
         enregistrement.value = false
     }
 }
 
-/* RÉINITIALISATION DU FORMULAIRE */
-function reinitialiserFormulaire() {
-    const prochainNumero = formulaire.value.numcontrat
+/* =====================================================
+   INITIALISATION
+===================================================== */
 
-    formulaire.value = {
-        numcontrat: prochainNumero,
-        datecontrat: new Date().toISOString().slice(0, 10),
-
-        typevente: 'LOCAL',
-        modepaiement: 'ESPECES',
-
-        client: '',
-        produit: '',
-
-        quantite: 1,
-
-        pourcentage_securite: 0,
-        volant_securite: 0,
-
-        remise: 0,
-        frais_timbre: 0,
-
-        date_rdv_livraison: '',
-        observation: '',
-
-        cdex: '',
-        directeur_station: '',
-
-        honore: false
-    }
-
-    cumulVersement.value = 0
-    cumulLivraison.value = 0
-
-    erreur.value = ''
-    succes.value = ''
-}
-
-/* INITIALISATION */
 onMounted(async () => {
-    const chargementReussi = await chargerDonnees()
+    const resultat = await chargerDonnees()
 
-    if (chargementReussi) {
-        await chargerClientTransmis()
+    if (resultat) {
+        chargerClientTransmis()
     }
 })
 </script>
@@ -534,28 +769,52 @@ onMounted(async () => {
     <div class="page-contrat">
 
         <!-- EN-TÊTE -->
+
         <div class="page-header">
             <div>
-                <h1>Gestion des contrats</h1>
-                <p>Enregistrement et suivi des contrats de vente</p>
+                <h1>
+                    {{ afficherFormulaire ? 'Nouveau contrat' : 'Gestion des contrats' }}
+                </h1>
+
+                <p v-if="afficherFormulaire">
+                    Enregistrement d'un nouveau contrat de vente
+                </p>
+
+                <p v-else>
+                    Consultation et suivi des contrats de vente
+                </p>
             </div>
 
-            <div class="numero-contrat">
-                <span>Numéro du contrat</span>
-                <strong>{{ formulaire.numcontrat }}</strong>
-            </div>
+            <button
+                v-if="!afficherFormulaire"
+                type="button"
+                class="btn-nouveau"
+                @click="nouveauContrat"
+            >
+                ＋ Créer un nouveau contrat
+            </button>
+
+            <button
+                v-else
+                type="button"
+                class="btn-retour"
+                @click="retournerListe"
+            >
+                ← Retour à la liste
+            </button>
         </div>
 
-        <!-- ALERTES -->
+        <!-- MESSAGES -->
+
         <div v-if="erreur" class="message erreur">
-            <span>⚠️</span>
-            <pre>{{ erreur }}</pre>
+            <span>⚠</span>
+            <span>{{ erreur }}</span>
             <button type="button" @click="erreur = ''">×</button>
         </div>
 
         <div v-if="succes" class="message succes">
             <span>✓</span>
-            {{ succes }}
+            <span>{{ succes }}</span>
             <button type="button" @click="succes = ''">×</button>
         </div>
 
@@ -563,257 +822,463 @@ onMounted(async () => {
             Chargement des données...
         </div>
 
-        <form v-else @submit.prevent="enregistrerContrat">
+        <!-- LISTE DES CONTRATS -->
 
-            <!-- INFORMATIONS GÉNÉRALES -->
-            <section class="card">
-                <div class="section-title">
-                    <span class="section-icon">📄</span>
+        <div v-else-if="!afficherFormulaire">
+
+            <!-- STATISTIQUES -->
+
+            <div class="statistiques">
+                <div class="stat-card">
+                    <div class="stat-icon vert">📄</div>
                     <div>
-                        <h2>Informations générales</h2>
-                        <p>Identification du contrat</p>
+                        <span>Total des contrats</span>
+                        <h2>{{ totalContrats }}</h2>
                     </div>
                 </div>
 
-                <div class="form-grid three-columns">
-                    <div class="field">
+                <div class="stat-card">
+                    <div class="stat-icon bleu">✓</div>
+                    <div>
+                        <span>Contrats honorés</span>
+                        <h2>{{ contratsHonores }}</h2>
+                    </div>
+                </div>
+
+                <div class="stat-card">
+                    <div class="stat-icon orange">⌛</div>
+                    <div>
+                        <span>Contrats non honorés</span>
+                        <h2>{{ contratsNonHonores }}</h2>
+                    </div>
+                </div>
+            </div>
+
+            <!-- RECHERCHE ET CALENDRIER -->
+
+            <section class="card-liste">
+
+                <div class="outils-contrats">
+
+                    <div class="recherche-contrat">
+                        <span>⌕</span>
+                        <input
+                            v-model="rechercheContrat"
+                            type="search"
+                            placeholder="Rechercher par numéro de contrat..."
+                        >
+                    </div>
+
+                    <div class="calendrier-wrapper">
+
+                        <button
+                            type="button"
+                            class="btn-calendrier"
+                            @click="calendrierOuvert = !calendrierOuvert"
+                        >
+                            <span>📅</span>
+                            Calendrier
+                            <span>▾</span>
+                        </button>
+
+                        <div
+                            v-if="calendrierOuvert"
+                            class="menu-calendrier"
+                        >
+                            <button
+                                v-for="periode in periodes"
+                                :key="periode.valeur"
+                                type="button"
+                                :class="{
+                                    active: periodeSelectionnee === periode.valeur
+                                }"
+                                @click="choisirPeriode(periode.valeur)"
+                            >
+                                {{ periode.libelle }}
+                            </button>
+
+                            <!-- CALENDRIER POUR UNE DATE PRÉCISE -->
+
+                            <div
+                                v-if="periodeSelectionnee === 'DATE_PRECISE'"
+                                class="selection-date"
+                            >
+                                <label for="date-precise">
+                                    Sélectionner une date
+                                </label>
+
+                                <input
+                                    id="date-precise"
+                                    v-model="datePreciseSelectionnee"
+                                    type="date"
+                                >
+
+                                <button
+                                    type="button"
+                                    class="btn-valider-date"
+                                    :disabled="!datePreciseSelectionnee"
+                                    @click="choisirDatePrecise"
+                                >
+                                    Afficher les contrats
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="periode-active">
+                    Période affichée :
+                    <strong>{{ libellePeriode }}</strong>
+                </div>
+
+                <!-- TABLEAU -->
+
+                <div
+                    v-if="contratsFiltres.length > 0"
+                    class="tableau-responsive"
+                >
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>N° Contrat</th>
+                                <th>Date</th>
+                                <th>Client</th>
+                                <th>Produit</th>
+                                <th>Type de vente</th>
+                                <th>Quantité</th>
+                                <th>Montant total</th>
+                                <th>État</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+                            <tr
+                                v-for="contrat in contratsFiltres"
+                                :key="contrat.id ?? contrat.numcontrat"
+                            >
+                                <td>
+                                    <strong class="numero-contrat">
+                                        {{ contrat.numcontrat }}
+                                    </strong>
+                                </td>
+
+                                <td>{{ dateLisible(contrat.datecontrat) }}</td>
+
+                                <td>{{ nomClientContrat(contrat) }}</td>
+
+                                <td>{{ nomProduitContrat(contrat) }}</td>
+
+                                <td>{{ contrat.typevente }}</td>
+
+                                <td>{{ contrat.quantite }}</td>
+
+                                <td class="montant">
+                                    {{ monnaie(Number(contrat.montant_total)) }}
+                                </td>
+
+                                <td>
+                                    <span
+                                        v-if="contrat.honore === true"
+                                        class="statut-honore"
+                                    >
+                                        ✓ Honoré
+                                    </span>
+
+                                    <span
+                                        v-else
+                                        class="statut-non-honore"
+                                    >
+                                        En attente
+                                    </span>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div v-else class="liste-vide">
+                    <span>📄</span>
+                    <h3>Aucun contrat trouvé</h3>
+                    <p>
+                        Aucun contrat ne correspond à votre recherche
+                        ou à la période sélectionnée.
+                    </p>
+                </div>
+
+                <div class="pied-tableau">
+                    {{ contratsFiltres.length }} contrat(s) affiché(s)
+                </div>
+
+            </section>
+        </div>
+
+        <!-- FORMULAIRE DE CRÉATION -->
+
+        <form
+            v-else
+            class="formulaire-contrat"
+            @submit.prevent="enregistrerContrat"
+        >
+
+            <!-- 01 - INFORMATIONS GÉNÉRALES -->
+
+            <section class="section-formulaire">
+                <div class="titre-section">
+                    <span>01</span>
+                    <div>
+                        <h2>Informations générales</h2>
+                        <p>Informations principales du contrat</p>
+                    </div>
+                </div>
+
+                <div class="grille-formulaire">
+
+                    <div class="champ">
                         <label>Numéro du contrat</label>
                         <input
                             type="text"
-                            v-model="formulaire.numcontrat"
+                            value="Généré automatiquement après enregistrement"
                             readonly
                         >
                     </div>
 
-                    <div class="field">
+                    <div class="champ">
                         <label>Date du contrat</label>
                         <input
-                            type="date"
                             v-model="formulaire.datecontrat"
+                            type="date"
                             readonly
                         >
                     </div>
 
-                    <div class="field">
-                        <label>Type de vente *</label>
-                        <select v-model="formulaire.typevente">
-                            <option value="LOCAL">Vente locale</option>
-                            <option value="EXTERNE">Vente externe</option>
+                    <div class="champ">
+                        <label>Type de vente <span>*</span></label>
+                        <select v-model="formulaire.typevente" required>
+                            <option value="LOCAL">Locale</option>
+                            <option value="EXTERNE">Externe</option>
                         </select>
                     </div>
+
                 </div>
             </section>
 
-            <!-- INFORMATIONS CLIENT -->
-            <section class="card">
-                <div class="section-title">
-                    <span class="section-icon">👤</span>
+            <!-- 02 - CLIENT -->
+
+            <section class="section-formulaire">
+                <div class="titre-section">
+                    <span>02</span>
                     <div>
                         <h2>Informations du client</h2>
                         <p>Sélectionner le client concerné</p>
                     </div>
                 </div>
 
-                <div class="form-grid">
-                    <div class="field">
-                        <label>Code du client *</label>
-                        <select v-model="formulaire.client">
-                            <option value="">Sélectionner un client</option>
-                            <option
-                                v-for="client in clients"
-                                :key="client.id"
-                                :value="client.codeclient"
-                            >
-                                {{ client.codeclient }}
-                            </option>
-                        </select>
+                <div class="grille-formulaire">
+
+                    <div class="champ">
+                        <label>Code client <span>*</span></label>
+
+                        <CustomSelect
+                            v-model="formulaire.client"
+                            :options="clients"
+                            value-key="codeclient"
+                            :display-keys="['codeclient', 'nom_prenom']"
+                            :search-keys="[
+                                'codeclient',
+                                'nom_prenom',
+                                'contact',
+                                'region'
+                            ]"
+                            placeholder="Rechercher par code, nom ou numéro de téléphone..."
+                        />
                     </div>
 
-                    <div class="field">
-                        <label>Nom et prénom</label>
+                    <div class="champ">
+                        <label>Nom et prénoms</label>
                         <input
+                            :value="clientSelectionne?.nom_prenom ?? ''"
                             type="text"
-                            :value="clientSelectionne?.nom_prenom || ''"
                             readonly
-                            placeholder="Nom du client"
                         >
                     </div>
 
-                    <div class="field">
+                    <div class="champ">
                         <label>Contact</label>
                         <input
+                            :value="clientSelectionne?.contact ?? ''"
                             type="text"
-                            :value="clientSelectionne?.contact || ''"
                             readonly
-                            placeholder="Contact du client"
                         >
                     </div>
 
-                    <div class="field">
+                    <div class="champ">
                         <label>Région</label>
                         <input
+                            :value="clientSelectionne?.region ?? ''"
                             type="text"
-                            :value="clientSelectionne?.region || ''"
                             readonly
-                            placeholder="Région du client"
                         >
                     </div>
+
                 </div>
             </section>
 
-            <!-- INFORMATIONS PRODUIT -->
-            <section class="card">
-                <div class="section-title">
-                    <span class="section-icon">📦</span>
+            <!-- 03 - PRODUIT -->
+
+            <section class="section-formulaire">
+                <div class="titre-section">
+                    <span>03</span>
                     <div>
                         <h2>Informations du produit</h2>
-                        <p>Produit commandé et disponibilité</p>
+                        <p>Produit et quantité commandée</p>
                     </div>
                 </div>
 
-                <div class="form-grid">
-                    <div class="field">
-                        <label>Code du produit *</label>
-                        <select v-model="formulaire.produit">
-                            <option value="">Sélectionner un produit</option>
-                            <option
-                                v-for="produit in produits"
-                                :key="produit.id"
-                                :value="produit.codeproduit"
-                            >
-                                {{ produit.codeproduit }}
-                            </option>
-                        </select>
+                <div class="grille-formulaire">
+
+                    <div class="champ">
+                        <label>Code produit <span>*</span></label>
+
+                        <CustomSelect
+                            v-model="formulaire.produit"
+                            :options="produits"
+                            value-key="codeproduit"
+                            :display-keys="['codeproduit', 'designationprod']"
+                            :search-keys="[
+                                'codeproduit',
+                                'designationprod',
+                                'stockdisponible',
+                                'prix_unitaire_local',
+                                'prix_unitaire_externe'
+                            ]"
+                            placeholder="Rechercher un produit..."
+                        />
                     </div>
 
-                    <div class="field">
-                        <label>Désignation du produit</label>
+                    <div class="champ">
+                        <label>Désignation</label>
                         <input
+                            :value="produitSelectionne?.designationprod ?? ''"
                             type="text"
-                            :value="produitSelectionne?.designationprod || ''"
                             readonly
-                            placeholder="Nom du produit"
                         >
                     </div>
 
-                    <div class="field">
+                    <div class="champ">
                         <label>Stock disponible</label>
                         <input
-                            type="text"
-                            :value="produitSelectionne?.stockdisponible ?? ''"
+                            :value="produitSelectionne?.stockdisponible ?? 0"
+                            type="number"
                             readonly
-                            placeholder="Stock disponible"
                         >
                     </div>
 
-                    <div class="field">
+                    <div class="champ">
                         <label>Prix unitaire local</label>
                         <input
+                            :value="monnaie(Number(produitSelectionne?.prix_unitaire_local ?? 0))"
                             type="text"
-                            :value="produitSelectionne
-                                ? monnaie(Number(produitSelectionne.prix_unitaire_local))
-                                : ''"
                             readonly
                         >
                     </div>
 
-                    <div class="field">
+                    <div class="champ">
                         <label>Prix unitaire externe</label>
                         <input
+                            :value="monnaie(Number(produitSelectionne?.prix_unitaire_externe ?? 0))"
                             type="text"
-                            :value="produitSelectionne
-                                ? monnaie(Number(produitSelectionne.prix_unitaire_externe))
-                                : ''"
                             readonly
                         >
                     </div>
 
-                    <div class="field">
+                    <div class="champ">
                         <label>Prix unitaire appliqué</label>
                         <input
-                            type="text"
                             :value="monnaie(prixUnitaire)"
+                            type="text"
                             readonly
                         >
                     </div>
 
-                    <div class="field">
-                        <label>Quantité commandée *</label>
+                    <div class="champ">
+                        <label>Quantité commandée <span>*</span></label>
+
                         <input
-                            type="number"
                             v-model.number="formulaire.quantite"
+                            type="number"
                             min="1"
-                            step="1"
                             required
                         >
 
                         <small
                             v-if="stockInsuffisant"
-                            class="erreur-texte"
+                            class="texte-erreur"
                         >
-                            Stock insuffisant !
+                            Stock insuffisant pour cette quantité.
                         </small>
                     </div>
+
                 </div>
             </section>
 
-            <!-- CALCULS FINANCIERS -->
-            <section class="card">
-                <div class="section-title">
-                    <span class="section-icon">💰</span>
+            <!-- 04 - INFORMATIONS FINANCIÈRES -->
+
+            <section class="section-formulaire">
+                <div class="titre-section">
+                    <span>04</span>
                     <div>
                         <h2>Informations financières</h2>
-                        <p>Calcul automatique du montant du contrat</p>
+                        <p>Calcul des montants du contrat</p>
                     </div>
                 </div>
 
-                <div class="form-grid three-columns">
-                    <div class="field">
-                        <label>Pourcentage du volant de sécurité (%)</label>
-                        <div class="range-container">
-                            <input
-                                type="range"
-                                v-model.number="formulaire.pourcentage_securite"
-                                min="0"
-                                max="5"
-                                step="1"
-                            >
-                            <strong>
-                                {{ formulaire.pourcentage_securite }} %
-                            </strong>
-                        </div>
+                <div class="grille-formulaire">
+
+                    <div class="champ">
+                        <label>Pourcentage de sécurité</label>
+                        <input
+                            v-model.number="formulaire.pourcentage_securite"
+                            type="number"
+                            min="0"
+                            max="5"
+                            step="1"
+                        >
+                        <small>Valeur autorisée : 0 à 5</small>
                     </div>
 
-                    <div class="field">
+                    <div class="champ">
                         <label>Volant de sécurité (%)</label>
                         <input
-                            type="text"
-                            :value="formulaire.volant_securite + ' %'"
+                            :value="montantVolantSecurite"
+                            type="number"
                             readonly
                         >
                     </div>
 
-                    <div class="field">
-                        <label>Montant HT</label>
+                    <div class="champ">
+                        <label>Montant hors taxe</label>
                         <input
-                            type="text"
                             :value="monnaie(montantHT)"
+                            type="text"
                             readonly
                         >
                     </div>
 
-                    <div class="field">
+                    <div class="champ">
                         <label>Remise</label>
                         <input
-                            type="text"
                             :value="monnaie(montantRemise)"
+                            type="text"
                             readonly
                         >
                     </div>
 
-                    <div class="field">
-                        <label>Mode de paiement *</label>
-                        <select v-model="formulaire.modepaiement">
+                    <div class="champ">
+                        <label>Mode de paiement <span>*</span></label>
+                        <select
+                            v-model="formulaire.modepaiement"
+                            required
+                        >
                             <option value="ESPECES">Espèces</option>
                             <option value="CHEQUE">Chèque</option>
                             <option value="VIREMENT">Virement bancaire</option>
@@ -822,125 +1287,126 @@ onMounted(async () => {
                         </select>
                     </div>
 
-                    <div class="field">
+                    <div class="champ">
                         <label>Frais de timbre</label>
                         <input
-                            type="number"
                             v-model.number="formulaire.frais_timbre"
+                            type="number"
                             min="0"
-                            step="1"
                             :disabled="formulaire.modepaiement !== 'ESPECES'"
-                            :placeholder="
-                                formulaire.modepaiement === 'ESPECES'
-                                    ? 'Montant du timbre'
-                                    : 'Non applicable'
-                            "
                         >
+                        <small>
+                            Applicable uniquement pour les paiements en espèces.
+                        </small>
                     </div>
+
                 </div>
 
-                <div class="total-box">
+                <div class="resume-financier">
                     <div>
-                        <span>Valeur du contrat / Montant total</span>
+                        <span>Montant total du contrat</span>
                         <strong>{{ monnaie(montantTotal) }}</strong>
                     </div>
                 </div>
             </section>
 
-            <!-- SUIVI DU CONTRAT -->
-            <section class="card">
-                <div class="section-title">
-                    <span class="section-icon">📊</span>
+            <!-- 05 - SUIVI DU CONTRAT -->
+
+            <section class="section-formulaire">
+                <div class="titre-section">
+                    <span>05</span>
                     <div>
                         <h2>Suivi du contrat</h2>
-                        <p>Situation des paiements et livraisons</p>
+                        <p>Informations de livraison et de règlement</p>
                     </div>
                 </div>
 
-                <div class="form-grid">
-                    <div class="field">
+                <div class="grille-formulaire">
+
+                    <div class="champ">
                         <label>Cumul des versements</label>
                         <input
-                            type="text"
                             :value="monnaie(cumulVersement)"
+                            type="text"
                             readonly
                         >
                     </div>
 
-                    <div class="field">
+                    <div class="champ">
                         <label>Reste à payer</label>
                         <input
-                            type="text"
                             :value="monnaie(resteAPayer)"
+                            type="text"
                             readonly
                         >
                     </div>
 
-                    <div class="field">
+                    <div class="champ">
                         <label>Cumul des livraisons</label>
                         <input
-                            type="number"
                             :value="cumulLivraison"
+                            type="number"
                             readonly
                         >
                     </div>
 
-                    <div class="field">
+                    <div class="champ">
                         <label>Reste à livrer</label>
                         <input
-                            type="number"
                             :value="resteALivrer"
+                            type="number"
                             readonly
                         >
                     </div>
 
-                    <div class="field">
-                        <label>Date du rendez-vous de livraison *</label>
+                    <div class="champ">
+                        <label>Date de rendez-vous de livraison <span>*</span></label>
                         <input
-                            type="date"
                             v-model="formulaire.date_rdv_livraison"
+                            type="date"
                             required
                         >
                     </div>
 
-                    <div class="field checkbox-field">
-                        <label>Contrat honoré</label>
-                        <label class="checkbox-label">
-                            <input
-                                type="checkbox"
-                                v-model="formulaire.honore"
-                                disabled
-                            >
-                            <span>Oui</span>
-                        </label>
+                    <div class="champ">
+                        <label>État du contrat</label>
+                        <input
+                            type="text"
+                            value="Non honoré"
+                            readonly
+                        >
                     </div>
+
                 </div>
 
-                <div class="field observation">
+                <div class="champ">
                     <label>Observation</label>
                     <textarea
                         v-model="formulaire.observation"
                         rows="3"
-                        placeholder="Ajouter une observation concernant le contrat..."
+                        placeholder="Ajouter une observation..."
                     ></textarea>
                 </div>
             </section>
 
-            <!-- RESPONSABLES -->
-            <section class="card">
-                <div class="section-title">
-                    <span class="section-icon">👥</span>
+            <!-- 06 - RESPONSABLES -->
+
+            <section class="section-formulaire">
+                <div class="titre-section">
+                    <span>06</span>
                     <div>
-                        <h2>Responsables du contrat</h2>
-                        <p>Personnel chargé du suivi du contrat</p>
+                        <h2>Responsables</h2>
+                        <p>Personnels responsables du contrat</p>
                     </div>
                 </div>
 
-                <div class="form-grid">
-                    <div class="field">
-                        <label>CDEX *</label>
-                        <select v-model="formulaire.cdex">
+                <div class="grille-formulaire">
+
+                    <div class="champ">
+                        <label>CDEX <span>*</span></label>
+                        <select v-model="formulaire.cdex" required>
                             <option value="">Sélectionner le CDEX</option>
+
                             <option
                                 v-for="personnel in personnels"
                                 :key="personnel.id"
@@ -949,18 +1415,18 @@ onMounted(async () => {
                                 {{ personnel.nom_prenom }}
                             </option>
                         </select>
-
-                        <small v-if="cdexSelectionne">
-                            {{ cdexSelectionne.fonction }}
-                        </small>
                     </div>
 
-                    <div class="field">
-                        <label>Directeur de station *</label>
-                        <select v-model="formulaire.directeur_station">
+                    <div class="champ">
+                        <label>Directeur de station <span>*</span></label>
+                        <select
+                            v-model="formulaire.directeur_station"
+                            required
+                        >
                             <option value="">
                                 Sélectionner le directeur
                             </option>
+
                             <option
                                 v-for="personnel in personnels"
                                 :key="personnel.id"
@@ -969,32 +1435,31 @@ onMounted(async () => {
                                 {{ personnel.nom_prenom }}
                             </option>
                         </select>
-
-                        <small v-if="directeurSelectionne">
-                            {{ directeurSelectionne.fonction }}
-                        </small>
                     </div>
 
-                    <div class="field">
-                        <label>Commis de vente</label>
+                    <div class="champ">
+                        <label>Utilisateur connecté</label>
                         <input
-                            type="text"
                             :value="commisVente"
+                            type="text"
                             readonly
                         >
                     </div>
+
                 </div>
             </section>
 
-            <!-- BOUTONS -->
-            <div class="actions">
+            <!-- ACTIONS -->
+
+            <div class="actions-formulaire">
+
                 <button
                     type="button"
                     class="btn-annuler"
+                    @click="retournerListe"
                     :disabled="enregistrement"
-                    @click="reinitialiserFormulaire"
                 >
-                    Réinitialiser
+                    Annuler
                 </button>
 
                 <button
@@ -1002,17 +1467,17 @@ onMounted(async () => {
                     class="btn-enregistrer"
                     :disabled="enregistrement || stockInsuffisant"
                 >
-                    <span v-if="enregistrement">
-                        Enregistrement...
-                    </span>
-
-                    <span v-else>
-                        ✓ Enregistrer le contrat
-                    </span>
+                    {{
+                        enregistrement
+                            ? 'Enregistrement...'
+                            : 'Enregistrer le contrat'
+                    }}
                 </button>
+
             </div>
 
         </form>
+
     </div>
 </template>
 
@@ -1022,343 +1487,634 @@ onMounted(async () => {
 }
 
 .page-contrat {
-    padding: 25px;
-    color: #24372b;
     min-height: 100vh;
+    padding: 25px;
     background: #edf4ee;
-    font-family: Roboto, Arial, sans-serif;
+    color: #263b2c;
 }
+
+/* EN-TÊTE */
 
 .page-header {
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    gap: 20px;
+    justify-content: space-between;
+    gap: 15px;
     margin-bottom: 25px;
 }
 
 .page-header h1 {
-    font-size: 25px;
+    margin-bottom: 6px;
     color: #176b3a;
-    margin-bottom: 7px;
+    font-size: 24px;
 }
 
 .page-header p {
-    color: #718276;
+    color: #78887c;
     font-size: 13px;
 }
 
-.numero-contrat {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    background: white;
-    padding: 15px 20px;
-    border-radius: 10px;
-    border: 1px solid #d7e6da;
-}
-
-.numero-contrat span {
-    font-size: 11px;
-    color: #718276;
-}
-
-.numero-contrat strong {
-    font-size: 19px;
-    color: #176b3a;
-}
-
-.card {
-    background: white;
-    padding: 24px;
-    border-radius: 12px;
-    margin-bottom: 20px;
-    border: 1px solid #e0eae2;
-    box-shadow: 0 3px 12px rgba(25, 70, 40, .04);
-}
-
-.section-title {
-    display: flex;
-    align-items: center;
-    gap: 13px;
-    margin-bottom: 24px;
-    padding-bottom: 15px;
-    border-bottom: 1px solid #edf1ed;
-}
-
-.section-icon {
-    width: 42px;
-    height: 42px;
-    border-radius: 10px;
-    background: #e7f5eb;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 20px;
-}
-
-.section-title h2 {
-    font-size: 16px;
-    color: #176b3a;
-    margin-bottom: 4px;
-}
-
-.section-title p {
-    font-size: 12px;
-    color: #89958b;
-}
-
-.form-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 20px;
-}
-
-.three-columns {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.field {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    min-width: 0;
-}
-
-.field > label {
-    font-size: 12px;
-    font-weight: 600;
-    color: #455b4a;
-}
-
-.field input,
-.field select,
-.field textarea {
-    width: 100%;
-    min-width: 0;
-    border: 1px solid #dce6de;
-    border-radius: 7px;
-    padding: 12px;
-    background: #fff;
-    color: #263b2c;
-    outline: none;
-    font-size: 13px;
-    transition: .2s;
-}
-
-.field input:focus,
-.field select:focus,
-.field textarea:focus {
-    border-color: #23834a;
-    box-shadow: 0 0 0 3px rgba(35, 131, 74, .1);
-}
-
-.field input[readonly] {
-    background: #f3f7f4;
-    color: #617266;
-    cursor: not-allowed;
-}
-
-.field input:disabled {
-    background: #edf1ee;
-    color: #8b968d;
-}
-
-.field small {
-    font-size: 11px;
-    color: #718276;
-}
-
-.range-container {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-height: 42px;
-}
-
-.range-container input {
-    flex: 1;
-    accent-color: #23834a;
-    padding: 0;
-}
-
-.range-container strong {
-    color: #176b3a;
-    font-size: 14px;
-    min-width: 35px;
-}
-
-.total-box {
-    background: #eaf5ed;
-    border: 1px solid #cce6d3;
-    border-radius: 10px;
-    margin-top: 25px;
-    padding: 20px;
-}
-
-.total-box div {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 15px;
-}
-
-.total-box span {
-    font-size: 14px;
-    font-weight: 600;
-    color: #315c3e;
-}
-
-.total-box strong {
-    font-size: 23px;
-    color: #176b3a;
-}
-
-.observation {
-    margin-top: 22px;
-}
-
-.checkbox-label {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    min-height: 42px;
-}
-
-.checkbox-label input {
-    width: 17px;
-    accent-color: #23834a;
-}
-
-.checkbox-label span {
-    font-size: 13px;
-}
-
-.actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 12px;
-    margin: 25px 0;
-}
-
-.actions button {
+.btn-nouveau,
+.btn-retour {
+    padding: 13px 18px;
     border: none;
-    border-radius: 7px;
-    padding: 13px 22px;
-    font-weight: 600;
+    border-radius: 8px;
     font-size: 13px;
+    font-weight: 600;
     cursor: pointer;
     transition: .2s;
 }
 
-.actions button:disabled {
-    opacity: .6;
-    cursor: not-allowed;
-}
-
-.btn-annuler {
-    background: #e5ece6;
-    color: #455b4a;
-}
-
-.btn-annuler:hover {
-    background: #d7e3d9;
-}
-
+.btn-nouveau,
 .btn-enregistrer {
     background: #23834a;
     color: white;
 }
 
+.btn-nouveau:hover,
 .btn-enregistrer:hover {
     background: #176b3a;
 }
 
-.message {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    padding: 13px 16px;
-    border-radius: 8px;
-    margin-bottom: 18px;
-    font-size: 13px;
+.btn-retour {
+    background: #e1f0e5;
+    color: #176b3a;
 }
 
-.message pre {
-    white-space: pre-wrap;
+/* MESSAGES */
+
+.message {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 13px 15px;
+    margin-bottom: 15px;
+    border-radius: 8px;
+    font-size: 13px;
     overflow-wrap: anywhere;
-    font-family: inherit;
-    flex: 1;
-    margin: 0;
 }
 
 .message button {
     margin-left: auto;
-    background: transparent;
     border: none;
+    background: transparent;
     font-size: 20px;
     cursor: pointer;
 }
 
 .erreur {
-    color: #a52c2c;
+    border: 1px solid #f1cccc;
     background: #fff0f0;
-    border: 1px solid #f2cccc;
+    color: #b52b2b;
 }
 
 .succes {
+    border: 1px solid #c9e9d0;
+    background: #e9f8ed;
     color: #176b3a;
-    background: #e9f7ed;
-    border: 1px solid #cce6d3;
-}
-
-.erreur-texte {
-    color: #c0392b !important;
-    font-weight: 600;
 }
 
 .chargement {
-    padding: 40px;
+    padding: 45px;
     text-align: center;
+    color: #718276;
+}
+
+/* STATISTIQUES */
+
+.statistiques {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+    margin-bottom: 22px;
+}
+
+.stat-card {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    padding: 20px;
+    border: 1px solid #e0eae2;
+    border-radius: 11px;
+    background: white;
+    box-shadow: 0 3px 12px rgba(25, 70, 40, .04);
+}
+
+.stat-icon {
+    display: grid;
+    width: 46px;
+    height: 46px;
+    place-items: center;
+    border-radius: 10px;
+    font-size: 21px;
+}
+
+.stat-icon.vert {
+    background: #e4f5e9;
+}
+
+.stat-icon.bleu {
+    background: #e7f0ff;
+}
+
+.stat-icon.orange {
+    background: #fff1df;
+}
+
+.stat-card span {
+    color: #718276;
+    font-size: 12px;
+}
+
+.stat-card h2 {
+    margin-top: 5px;
+    color: #176b3a;
+    font-size: 24px;
+}
+
+/* LISTE DES CONTRATS */
+
+.card-liste {
+    padding: 20px;
+    border: 1px solid #e0eae2;
+    border-radius: 12px;
+    background: white;
+    box-shadow: 0 3px 12px rgba(25, 70, 40, .04);
+}
+
+.outils-contrats {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 15px;
+    margin-bottom: 15px;
+}
+
+.recherche-contrat {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 420px;
+    max-width: 100%;
+    padding: 11px 14px;
+    border: 1px solid #dce6de;
+    border-radius: 8px;
+    background: #f7faf7;
+}
+
+.recherche-contrat:focus-within {
+    border-color: #23834a;
+    box-shadow: 0 0 0 3px rgba(35, 131, 74, .08);
+}
+
+.recherche-contrat span {
+    color: #718276;
+    font-size: 21px;
+}
+
+.recherche-contrat input {
+    width: 100%;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: #263b2c;
+    font-size: 13px;
+}
+
+.calendrier-wrapper {
+    position: relative;
+}
+
+.btn-calendrier {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    border: 1px solid #cfe2d3;
+    border-radius: 8px;
+    background: #eaf5ed;
+    color: #176b3a;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.menu-calendrier {
+    position: absolute;
+    z-index: 100;
+    top: calc(100% + 8px);
+    right: 0;
+    width: 240px;
+    padding: 7px;
+    border: 1px solid #dce6de;
+    border-radius: 9px;
+    background: white;
+    box-shadow: 0 8px 25px rgba(0, 0, 0, .12);
+}
+
+.menu-calendrier button {
+    display: block;
+    width: 100%;
+    padding: 11px;
+    border: none;
+    border-radius: 6px;
+    background: white;
+    color: #455b4a;
+    text-align: left;
+    cursor: pointer;
+    font-size: 12px;
+}
+
+.menu-calendrier button:hover,
+.menu-calendrier button.active {
+    background: #eaf5ed;
+    color: #176b3a;
+    font-weight: 700;
+}
+
+.periode-active {
+    margin-bottom: 18px;
+    color: #718276;
+    font-size: 12px;
+}
+
+.periode-active strong {
     color: #176b3a;
 }
 
-@media (max-width: 900px) {
-    .three-columns {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+/* TABLEAU */
+
+.tableau-responsive {
+    width: 100%;
+    overflow-x: auto;
+}
+
+table {
+    width: 100%;
+    min-width: 900px;
+    border-collapse: collapse;
+}
+
+thead {
+    background: #f0f7f1;
+}
+
+th {
+    padding: 15px 12px;
+    color: #526e59;
+    text-align: left;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+td {
+    padding: 15px 12px;
+    border-top: 1px solid #edf1ed;
+    color: #526357;
+    font-size: 12px;
+}
+
+tbody tr:hover {
+    background: #f8fbf8;
+}
+
+.numero-contrat {
+    color: #176b3a;
+}
+
+.montant {
+    color: #176b3a;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.statut-honore,
+.statut-non-honore {
+    display: inline-block;
+    padding: 6px 10px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.statut-honore {
+    background: #e4f5e9;
+    color: #176b3a;
+}
+
+.statut-non-honore {
+    background: #fff1df;
+    color: #a56a17;
+}
+
+.liste-vide {
+    padding: 50px 15px;
+    color: #718276;
+    text-align: center;
+}
+
+.liste-vide span {
+    font-size: 38px;
+}
+
+.liste-vide h3 {
+    margin: 12px 0 7px;
+    color: #176b3a;
+}
+
+.liste-vide p {
+    font-size: 12px;
+}
+
+.pied-tableau {
+    padding-top: 15px;
+    margin-top: 15px;
+    border-top: 1px solid #edf1ed;
+    color: #718276;
+    font-size: 12px;
+}
+
+/* FORMULAIRE */
+
+.formulaire-contrat {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+.section-formulaire {
+    padding: 23px;
+    border: 1px solid #e0eae2;
+    border-radius: 12px;
+    background: white;
+    box-shadow: 0 3px 12px rgba(25, 70, 40, .04);
+}
+
+.titre-section {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    margin-bottom: 22px;
+    padding-bottom: 15px;
+    border-bottom: 1px solid #edf1ed;
+}
+
+.titre-section > span {
+    display: grid;
+    width: 38px;
+    height: 38px;
+    place-items: center;
+    border-radius: 9px;
+    background: #e4f5e9;
+    color: #176b3a;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.titre-section h2 {
+    margin-bottom: 5px;
+    color: #176b3a;
+    font-size: 16px;
+}
+
+.titre-section p {
+    color: #89968c;
+    font-size: 11px;
+}
+
+.grille-formulaire {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+}
+
+.champ {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin-bottom: 15px;
+}
+
+.champ label {
+    color: #405a47;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.champ label span {
+    color: #d94343;
+}
+
+.champ input,
+.champ select,
+.champ textarea {
+    width: 100%;
+    min-height: 43px;
+    padding: 10px 12px;
+    border: 1px solid #dce7dd;
+    border-radius: 7px;
+    outline: none;
+    background: white;
+    color: #263e2d;
+    font-family: inherit;
+    font-size: 13px;
+    transition: .2s;
+}
+
+.champ input:focus,
+.champ select:focus,
+.champ textarea:focus {
+    border-color: #23834a;
+    box-shadow: 0 0 0 3px rgba(35, 131, 74, .08);
+}
+
+.champ input[readonly],
+.champ input:disabled {
+    background: #f0f6f1;
+    color: #52715a;
+}
+
+.champ small {
+    color: #89968c;
+    font-size: 11px;
+}
+
+.texte-erreur {
+    color: #c0392b !important;
+}
+
+/* RÉSUMÉ FINANCIER */
+
+.resume-financier {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 12px;
+    padding: 20px;
+    border-radius: 9px;
+    background: #eaf5ed;
+}
+
+.resume-financier div {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    text-align: right;
+}
+
+.resume-financier span {
+    color: #52715a;
+    font-size: 12px;
+}
+
+.resume-financier strong {
+    color: #176b3a;
+    font-size: 23px;
+}
+
+/* ACTIONS */
+
+.actions-formulaire {
+    display: flex;
+    justify-content: flex-end;
+    gap: 12px;
+    padding-bottom: 25px;
+}
+
+.actions-formulaire button {
+    padding: 13px 20px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: .2s;
+}
+
+.actions-formulaire button:disabled {
+    opacity: .6;
+    cursor: not-allowed;
+}
+
+.btn-annuler {
+    border: 1px solid #dce7dd;
+    background: white;
+    color: #657468;
+}
+
+.btn-annuler:hover {
+    background: #f3f6f3;
+}
+
+.btn-enregistrer {
+    border: none;
+}
+
+/* RESPONSIVE */
+
+@media (max-width: 850px) {
+    .statistiques {
+        grid-template-columns: 1fr;
+    }
+
+    .outils-contrats {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .recherche-contrat,
+    .btn-calendrier {
+        width: 100%;
+    }
+
+    .btn-calendrier {
+        justify-content: center;
+    }
+
+    .menu-calendrier {
+        width: 100%;
     }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 650px) {
     .page-contrat {
         padding: 15px;
     }
 
     .page-header {
-        flex-direction: column;
         align-items: flex-start;
+        flex-direction: column;
     }
 
-    .form-grid,
-    .three-columns {
+    .grille-formulaire {
         grid-template-columns: 1fr;
+        gap: 0;
     }
 
-    .card {
-        padding: 17px;
+    .section-formulaire {
+        padding: 16px;
     }
 
-    .total-box div {
-        flex-direction: column;
-        align-items: flex-start;
+    .actions-formulaire {
+        flex-direction: column-reverse;
     }
 
-    .actions {
-        flex-direction: column;
-    }
-
-    .actions button {
+    .actions-formulaire button {
         width: 100%;
     }
+}
+
+/* SÉLECTION D'UNE DATE PRÉCISE */
+
+.selection-date {
+    padding: 12px 8px 8px;
+    margin-top: 7px;
+    border-top: 1px solid #e5ece6;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.selection-date label {
+    color: #176b3a;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.selection-date input {
+    width: 100%;
+    padding: 10px;
+    border: 1px solid #cfe2d3;
+    border-radius: 7px;
+    outline: none;
+    background: #f8fbf8;
+    color: #263b2c;
+    font-family: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.selection-date input:focus {
+    border-color: #23834a;
+    box-shadow: 0 0 0 3px rgba(35, 131, 74, .08);
+}
+
+.btn-valider-date {
+    width: 100%;
+    padding: 10px;
+    border: none;
+    border-radius: 7px;
+    background: #23834a;
+    color: white;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.btn-valider-date:hover {
+    background: #176b3a;
+}
+
+.btn-valider-date:disabled {
+    opacity: .5;
+    cursor: not-allowed;
 }
 </style>

@@ -85,28 +85,21 @@ class ContratSerializer(serializers.ModelSerializer):
 
     cumul_versement = serializers.ReadOnlyField()
     reste_a_payer = serializers.ReadOnlyField()
-
     cumul_livraison = serializers.ReadOnlyField()
     reste_a_livrer = serializers.ReadOnlyField()
-
     honore = serializers.ReadOnlyField()
 
     class Meta:
         model = Contrat
-
         fields = "__all__"
 
         read_only_fields = (
+            "id",
+            "numcontrat",
             "datecontrat",
-            "montant_total",
             "volant_securite",
             "remise",
-            "utilisateur",
-            "cumul_versement",
-            "reste_a_payer",
-            "cumul_livraison",
-            "reste_a_livrer",
-            "honore",
+            "montant_total",
         )
 
 
