@@ -1,18 +1,31 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
-import { RouterLink, RouterView, useRouter } from 'vue-router'
+import { RouterLink, RouterView, useRouter, useRoute } from 'vue-router'
 import { deconnecter, utilisateur } from '@/utils/scripts/auth'
 
 const router = useRouter()
+const route = useRoute()
+
+// ==========================================================
+// ETATS
+// ==========================================================
 
 const menuOuvert = ref(true)
 const estMobile = ref(false)
 const menuDeroulantOuvert = ref<string | null>(null)
 
+// ==========================================================
+// GESTION DU MENU RESPONSIVE
+// ==========================================================
+
 function verifierEcran() {
-    estMobile.value = window.innerWidth <= 650
-    menuOuvert.value = !estMobile.value
+    const mobile = window.innerWidth <= 650
+
+    if (mobile !== estMobile.value) {
+        estMobile.value = mobile
+        menuOuvert.value = !mobile
+    }
 }
 
 function basculerMenu() {
@@ -25,19 +38,20 @@ function fermerMenuMobile() {
     }
 }
 
-function basculerSousMenu(route: string) {
+// ==========================================================
+// MENUS DEROULANTS
+// ==========================================================
+
+function basculerSousMenu(routeParent: string) {
     menuDeroulantOuvert.value =
-        menuDeroulantOuvert.value === route ? null : route
+        menuDeroulantOuvert.value === routeParent
+            ? null
+            : routeParent
 }
 
-onMounted(() => {
-    verifierEcran()
-    window.addEventListener('resize', verifierEcran)
-})
-
-onUnmounted(() => {
-    window.removeEventListener('resize', verifierEcran)
-})
+// ==========================================================
+// NAVIGATION
+// ==========================================================
 
 const liens = [
     {
@@ -48,13 +62,13 @@ const liens = [
     {
         route: 'ventes',
         icone: '📃',
-        texte: 'Ventes',
+        texte: 'Vente',
         enfants: [
             { route: 'clients', texte: 'Clients' },
             { route: 'contrats', texte: 'Contrats' }
         ]
     },
-     {
+    {
         route: 'versements',
         icone: '💵',
         texte: 'Versements'
@@ -64,12 +78,12 @@ const liens = [
         icone: '📦',
         texte: 'Stock'
     },
-     {
+    {
         route: 'livraisons',
         icone: '🚚',
-        texte: 'livraisons',
+        texte: 'Livraisons',
         enfants: [
-            { route: 'bon-de-livraison', texte: 'Bon de livraison' },
+            { route: 'bon-de-livraison', texte: 'Bon de livraison' }
         ]
     },
     {
@@ -89,65 +103,120 @@ const liens = [
     }
 ]
 
+// ==========================================================
+// IDENTITE UTILISATEUR
+// ==========================================================
+
 const nomAffiche = computed(() => {
     const u = utilisateur.value
 
-    if (!u) return 'Utilisateur'
+    if (!u) {
+        return 'Utilisateur'
+    }
 
-    return `${u.first_name ?? ''} ${u.last_name ?? ''}`.trim()
-        || u.username
+    const nomComplet = `${u.prenom ?? ''} ${u.nom ?? ''}`.trim()
+
+    return nomComplet || u.nom_utilisateur || 'Utilisateur'
 })
+
+// ==========================================================
+// DECONNEXION
+// ==========================================================
 
 async function seDeconnecter() {
     try {
         await deconnecter()
     } catch (erreur) {
-        console.error('Erreur lors de la déconnexion :', erreur)
+        console.error(
+            'Erreur lors de la déconnexion :',
+            erreur
+        )
     } finally {
-        router.push({ name: 'connexion' })
+        await router.replace({ name: 'connexion' })
     }
 }
 
+// ==========================================================
+// OUVERTURE AUTOMATIQUE DU SOUS-MENU ACTIF
+// ==========================================================
+
+function actualiserSousMenu() {
+    const nomRoute = String(route.name ?? '')
+
+    const parent = liens.find(lien =>
+        lien.enfants?.some(
+            enfant => enfant.route === nomRoute
+        )
+    )
+
+    menuDeroulantOuvert.value = parent?.route ?? null
+}
+
+// ==========================================================
+// SURVEILLANCE DE LA NAVIGATION
+// ==========================================================
+
 watch(
-    () => router.currentRoute.value.fullPath,
+    () => route.fullPath,
     () => {
         fermerMenuMobile()
-        menuDeroulantOuvert.value = null
+        actualiserSousMenu()
     }
 )
+
+// ==========================================================
+// CYCLE DE VIE
+// ==========================================================
+
+onMounted(() => {
+    verifierEcran()
+    actualiserSousMenu()
+
+    window.addEventListener('resize', verifierEcran)
+})
+
+onUnmounted(() => {
+    window.removeEventListener('resize', verifierEcran)
+})
 </script>
 
 <template>
-    <div class="dashboard" :class="{ 'menu-ferme': !menuOuvert }">
+    <div
+        class="dashboard"
+        :class="{ 'menu-ferme': !menuOuvert }"
+    >
 
-        <!-- Fond sombre sur mobile -->
+        <!-- FOND SOMBRE SUR MOBILE -->
         <div
             v-if="estMobile && menuOuvert"
             class="overlay"
             @click="basculerMenu"
         ></div>
 
-        <!-- Barre latérale -->
+        <!-- BARRE LATERALE -->
         <aside
             class="sidebar"
             :class="{ 'sidebar-fermee': !menuOuvert }"
         >
 
-            <!-- Logo SYG Vente -->
+            <!-- LOGO SYG VENTE -->
             <div class="logo-container">
                 <img
                     src="/logo-syg-vente.png"
-                    alt="Logo SYG Vente - Les produits du CNRA à portée de main"
+                    alt="Logo SYG Vente - CNRA"
                     class="logo-syg"
                 />
             </div>
 
-            <!-- Navigation -->
+            <!-- NAVIGATION -->
             <nav>
 
-                <template v-for="lien in liens" :key="lien.route">
+                <template
+                    v-for="lien in liens"
+                    :key="lien.route"
+                >
 
-                    <!-- Rubriques avec menu déroulant -->
+                    <!-- RUBRIQUES AVEC SOUS-MENUS -->
                     <template v-if="lien.enfants">
 
                         <button
@@ -162,6 +231,7 @@ watch(
                                 menuDeroulantOuvert === lien.route
                             "
                         >
+
                             <span class="nav-icon">
                                 {{ lien.icone }}
                             </span>
@@ -177,13 +247,15 @@ watch(
                                         : '▼'
                                 }}
                             </span>
+
                         </button>
 
-                        <!-- Sous-menu -->
+                        <!-- SOUS-MENU -->
                         <div
                             v-if="menuDeroulantOuvert === lien.route"
                             class="sous-menu"
                         >
+
                             <RouterLink
                                 v-for="enfant in lien.enfants"
                                 :key="enfant.route"
@@ -191,17 +263,22 @@ watch(
                                 active-class="sous-menu-active"
                                 @click="fermerMenuMobile"
                             >
-                                <span class="sous-menu-point">•</span>
+
+                                <span class="sous-menu-point">
+                                    •
+                                </span>
 
                                 <span class="nav-text">
                                     {{ enfant.texte }}
                                 </span>
+
                             </RouterLink>
+
                         </div>
 
                     </template>
 
-                    <!-- Rubriques simples -->
+                    <!-- RUBRIQUES SIMPLES -->
                     <RouterLink
                         v-else
                         :to="{ name: lien.route }"
@@ -209,6 +286,7 @@ watch(
                         :title="lien.texte"
                         @click="fermerMenuMobile"
                     >
+
                         <span class="nav-icon">
                             {{ lien.icone }}
                         </span>
@@ -216,27 +294,36 @@ watch(
                         <span class="nav-text">
                             {{ lien.texte }}
                         </span>
+
                     </RouterLink>
 
                 </template>
 
-                <!-- Déconnexion -->
-                <a
+                <!-- DECONNEXION -->
+                <button
+                    type="button"
                     class="logout"
-                    href="#"
-                    @click.prevent="seDeconnecter"
+                    @click="seDeconnecter"
                 >
-                    <span class="nav-icon">⏻</span>
-                    <span class="nav-text">Déconnexion</span>
-                </a>
+
+                    <span class="nav-icon">
+                        ⏻
+                    </span>
+
+                    <span class="nav-text">
+                        Déconnexion
+                    </span>
+
+                </button>
 
             </nav>
+
         </aside>
 
-        <!-- Contenu principal -->
+        <!-- CONTENU PRINCIPAL -->
         <main class="main">
 
-            <!-- Barre supérieure -->
+            <!-- BARRE SUPERIEURE -->
             <header class="topbar">
 
                 <button
@@ -256,12 +343,17 @@ watch(
 
                 <div class="user-actions">
 
-                    <!-- Notification -->
-                    <span class="notification" title="Notifications">
+                    <!-- NOTIFICATIONS -->
+                    <button
+                        type="button"
+                        class="notification"
+                        title="Notifications"
+                        aria-label="Notifications"
+                    >
                         🔔
-                    </span>
+                    </button>
 
-                    <!-- Utilisateur connecté -->
+                    <!-- UTILISATEUR CONNECTE -->
                     <span class="admin">
                         {{ nomAffiche }} ▼
                     </span>
@@ -270,10 +362,11 @@ watch(
 
             </header>
 
-            <!-- Pages -->
+            <!-- PAGES -->
             <RouterView />
 
         </main>
+
     </div>
 </template>
 
@@ -292,7 +385,10 @@ watch(
     min-height: 100vh;
 }
 
-/* BARRE LATÉRALE */
+/* ==========================================================
+   BARRE LATERALE
+========================================================== */
+
 .sidebar {
     width: 255px;
     height: 100vh;
@@ -308,7 +404,10 @@ watch(
     transition: width .3s ease, transform .3s ease;
 }
 
-/* LOGO */
+/* ==========================================================
+   LOGO
+========================================================== */
+
 .logo-container {
     display: flex;
     justify-content: center;
@@ -328,7 +427,10 @@ watch(
     object-fit: contain;
 }
 
-/* NAVIGATION */
+/* ==========================================================
+   NAVIGATION
+========================================================== */
+
 .sidebar nav {
     margin-top: 18px;
     display: flex;
@@ -359,14 +461,20 @@ watch(
     font-size: 14px;
 }
 
-/* LIENS PRINCIPAUX */
+/* ==========================================================
+   LIENS PRINCIPAUX
+========================================================== */
+
 .sidebar nav > a:hover,
 .sidebar nav > a.active {
-    background: rgba(255,255,255,.17);
+    background: rgba(255, 255, 255, .17);
     border-left: 4px solid #b7edc7;
 }
 
-/* BOUTONS DES MENUS DÉROULANTS */
+/* ==========================================================
+   MENUS DEROULANTS
+========================================================== */
+
 .nav-dropdown {
     width: 100%;
     display: flex;
@@ -377,6 +485,7 @@ watch(
     background: transparent;
     border: none;
     font-family: inherit;
+    font-size: 14px;
     cursor: pointer;
     text-align: left;
     transition: .25s;
@@ -385,7 +494,7 @@ watch(
 
 .nav-dropdown:hover,
 .nav-dropdown.dropdown-active {
-    background: rgba(255,255,255,.17);
+    background: rgba(255, 255, 255, .17);
     border-left: 4px solid #b7edc7;
 }
 
@@ -395,7 +504,10 @@ watch(
     transition: transform .25s ease;
 }
 
-/* SOUS-MENUS */
+/* ==========================================================
+   SOUS-MENUS
+========================================================== */
+
 .sous-menu {
     display: flex;
     flex-direction: column;
@@ -415,7 +527,7 @@ watch(
 
 .sous-menu a:hover,
 .sous-menu a.sous-menu-active {
-    background: rgba(255,255,255,.15);
+    background: rgba(255, 255, 255, .15);
     color: white !important;
 }
 
@@ -424,7 +536,10 @@ watch(
     color: #a7e6bb;
 }
 
-/* ANIMATION */
+/* ==========================================================
+   ANIMATION
+========================================================== */
+
 @keyframes apparition {
     from {
         opacity: 0;
@@ -437,14 +552,34 @@ watch(
     }
 }
 
-/* DÉCONNEXION */
+/* ==========================================================
+   DECONNEXION
+========================================================== */
+
 .logout {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
     margin-top: auto;
-    border-top: 1px solid rgba(255,255,255,.2);
-    padding: 18px 22px !important;
+    border: none;
+    border-top: 1px solid rgba(255, 255, 255, .2);
+    padding: 18px 22px;
+    color: white;
+    background: transparent;
+    font-size: 14px;
+    text-align: left;
+    cursor: pointer;
 }
 
-/* SIDEBAR FERMÉE */
+.logout:hover {
+    background: rgba(255, 255, 255, .15);
+}
+
+/* ==========================================================
+   SIDEBAR FERMEE
+========================================================== */
+
 .sidebar.sidebar-fermee {
     width: 0;
     overflow: hidden;
@@ -456,7 +591,10 @@ watch(
     visibility: hidden;
 }
 
-/* CONTENU PRINCIPAL */
+/* ==========================================================
+   CONTENU PRINCIPAL
+========================================================== */
+
 .main {
     margin-left: 255px;
     width: calc(100% - 255px);
@@ -469,10 +607,13 @@ watch(
     width: 100%;
 }
 
-/* BARRE SUPÉRIEURE */
+/* ==========================================================
+   BARRE SUPERIEURE
+========================================================== */
+
 .topbar {
     height: 68px;
-    background: rgba(255,255,255,.92);
+    background: rgba(255, 255, 255, .92);
     backdrop-filter: blur(15px);
     border-bottom: 1px solid #d7e6da;
     display: flex;
@@ -498,7 +639,10 @@ watch(
     background: #edf4ee;
 }
 
-/* ACTIONS UTILISATEUR */
+/* ==========================================================
+   ACTIONS UTILISATEUR
+========================================================== */
+
 .user-actions {
     display: flex;
     align-items: center;
@@ -509,6 +653,8 @@ watch(
 .notification {
     font-size: 21px;
     cursor: pointer;
+    border: none;
+    background: transparent;
 }
 
 .admin {
@@ -517,18 +663,24 @@ watch(
     cursor: pointer;
 }
 
-/* FOND MOBILE */
+/* ==========================================================
+   FOND MOBILE
+========================================================== */
+
 .overlay {
     position: fixed;
     inset: 0;
-    background: rgba(0,0,0,.45);
+    background: rgba(0, 0, 0, .45);
     z-index: 999;
 }
 
-/* SCROLLBAR */
+/* ==========================================================
+   SCROLLBAR
+========================================================== */
+
 .sidebar nav {
     scrollbar-width: thin;
-    scrollbar-color: rgba(255,255,255,.3) transparent;
+    scrollbar-color: rgba(255, 255, 255, .3) transparent;
 }
 
 .sidebar nav::-webkit-scrollbar {
@@ -536,12 +688,16 @@ watch(
 }
 
 .sidebar nav::-webkit-scrollbar-thumb {
-    background: rgba(255,255,255,.3);
+    background: rgba(255, 255, 255, .3);
     border-radius: 10px;
 }
 
-/* RESPONSIVE */
+/* ==========================================================
+   RESPONSIVE
+========================================================== */
+
 @media screen and (max-width: 650px) {
+
     .sidebar {
         width: 255px;
         transform: translateX(-100%);

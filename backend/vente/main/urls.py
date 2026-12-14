@@ -1,14 +1,13 @@
 
 from django.urls import path
-
 from main import views
 
 
 urlpatterns = [
 
-    # ==========================================
-    # AUTHENTIFICATION
-    # ==========================================
+    # ======================================================
+    # 1. AUTHENTIFICATION
+    # ======================================================
 
     path("connexion/", views.connexion, name="connexion"),
     path("inscription/", views.inscription, name="inscription"),
@@ -16,220 +15,174 @@ urlpatterns = [
     path("moi/", views.moi, name="moi"),
     path("users/", views.users, name="users"),
 
-    # ==========================================
-    # CATEGORIES
-    # ==========================================
+    # ======================================================
+    # 2. TABLEAU DE BORD
+    # ======================================================
 
     path(
-        "categories/",
-        views.gestion_api,
-        {"ressource": "categories"},
-        name="categories"
+        "tableau-de-bord/",
+        views.tableau_de_bord,
+        name="tableau_de_bord"
     ),
 
-    path(
-        "categories/<str:pk>/",
-        views.gestion_api,
-        {"ressource": "categories"},
-        name="detail_categorie"
-    ),
-
-    # ==========================================
-    # UTILISATEURS
-    # ==========================================
+    # ======================================================
+    # 3. UTILISATEURS
+    # ======================================================
 
     path(
         "utilisateurs/",
-        views.gestion_api,
-        {"ressource": "utilisateurs"},
+        views.utilisateurs,
         name="utilisateurs"
     ),
 
     path(
-        "utilisateurs/<str:pk>/",
-        views.gestion_api,
-        {"ressource": "utilisateurs"},
+        "utilisateurs/<int:id_utilisateur>/",
+        views.detail_utilisateur,
         name="detail_utilisateur"
     ),
 
-    # ==========================================
-    # PERSONNELS
-    # ==========================================
+    # ======================================================
+    # 4. PROFILS UTILISATEURS
+    # ======================================================
 
     path(
-        "personnels/",
-        views.gestion_api,
-        {"ressource": "personnels"},
-        name="personnels"
+        "profils-utilisateurs/",
+        views.profils_utilisateurs,
+        name="profils_utilisateurs"
     ),
 
     path(
-        "personnels/<str:pk>/",
-        views.gestion_api,
-        {"ressource": "personnels"},
-        name="detail_personnel"
+        "mon-profil/",
+        views.mon_profil,
+        name="mon_profil"
     ),
 
-    # ==========================================
-    # CLIENTS
-    # ==========================================
+    # ======================================================
+    # 5. CLIENTS
+    # ======================================================
 
     path(
         "clients/",
-        views.gestion_api,
-        {"ressource": "clients"},
+        views.clients,
         name="clients"
     ),
 
     path(
-        "clients/<str:pk>/",
-        views.gestion_api,
-        {"ressource": "clients"},
+        "clients/<int:id_client>/",
+        views.detail_client,
         name="detail_client"
     ),
 
+    # ======================================================
+    # 6. CATEGORIES DE PRODUITS
+    # ======================================================
+
     path(
-        "modifier_client/<str:pk>/",
-        views.modifier_client,
-        name="modifier_client"
+        "categories-produits/",
+        views.categories_produits,
+        name="categories_produits"
     ),
 
     path(
-        "supprimer_client/<str:pk>/",
-        views.supprimer_client,
-        name="supprimer_client"
+        "categories-produits/<int:id_categorie>/",
+        views.detail_categorie_produit,
+        name="detail_categorie_produit"
     ),
 
-    # ==========================================
-    # PRODUITS
-    # ==========================================
+    # ======================================================
+    # 7. PRODUITS
+    # ======================================================
 
     path(
         "produits/",
-        views.gestion_api,
-        {"ressource": "produits"},
+        views.produits,
         name="produits"
     ),
 
     path(
-        "produits/<str:pk>/",
-        views.gestion_api,
-        {"ressource": "produits"},
+        "produits/<int:id_produit>/",
+        views.detail_produit,
         name="detail_produit"
     ),
 
-    # ==========================================
-    # CONTRATS
-    # ==========================================
+    # ======================================================
+    # 8. DETAILS ET TARIFS DES PRODUITS
+    # ======================================================
 
     path(
-        "contrats/liste/",
-        views.contrats,
-        name="liste_contrats"
+        "details-produits/",
+        views.details_produits,
+        name="details_produits"
     ),
+
+    path(
+        "tarifs-produits/",
+        views.tarifs_produits,
+        name="tarifs_produits"
+    ),
+
+    # ======================================================
+    # 9. CONTRATS
+    # ======================================================
 
     path(
         "contrats/",
-        views.gestion_api,
-        {"ressource": "contrats"},
-        name="gestion_contrats"
+        views.contrats,
+        name="contrats"
     ),
 
     path(
-        "contrats/<str:pk>/",
-        views.gestion_api,
-        {"ressource": "contrats"},
+        "contrats/<int:id_contrat>/",
+        views.detail_contrat,
         name="detail_contrat"
     ),
 
-    # ==========================================
-    # VERSEMENTS
-    # ==========================================
+    # ======================================================
+    # 10. VERSEMENTS
+    # ======================================================
 
     path(
         "versements/",
-        views.gestion_api,
-        {"ressource": "versements"},
+        views.versements,
         name="versements"
     ),
 
     path(
-        "versements/<str:pk>/",
-        views.gestion_api,
-        {"ressource": "versements"},
+        "versements/<int:id_versement>/",
+        views.detail_versement,
         name="detail_versement"
     ),
 
-    # ==========================================
-    # LIVRAISONS
-    # ==========================================
+    # ======================================================
+    # 11. LIVRAISONS
+    # ======================================================
 
     path(
         "livraisons/",
-        views.gestion_api,
-        {"ressource": "livraisons"},
+        views.livraisons,
         name="livraisons"
     ),
 
     path(
-        "livraisons/<str:pk>/confirmer/",
-        views.confirmer_livraison,
-        name="confirmer_livraison"
-    ),
-
-    path(
-        "livraisons/<str:pk>/",
-        views.gestion_api,
-        {"ressource": "livraisons"},
+        "livraisons/<int:id_livraison>/",
+        views.detail_livraison,
         name="detail_livraison"
     ),
 
-    # ==========================================
-    # BONS DE LIVRAISON
-    # ==========================================
+    # ======================================================
+    # 12. STOCK
+    # ======================================================
 
     path(
-        "bons-livraison/",
-        views.gestion_api,
-        {"ressource": "bons-livraison"},
-        name="bons_livraison"
+        "stock/",
+        views.mouvements_stock,
+        name="mouvements_stock"
     ),
 
     path(
-        "bons-livraison/<str:pk>/",
-        views.gestion_api,
-        {"ressource": "bons-livraison"},
-        name="detail_bon_livraison"
-    ),
-
-    # ==========================================
-    # STOCK
-    # ==========================================
-
-    path(
-        "stocks/liste/",
-        views.stocks,
-        name="liste_stocks"
-    ),
-
-    path(
-        "stocks/historique/<str:codeproduit>/",
-        views.historique_stocks_produit,
-        name="historique_stocks_produit"
-    ),
-
-    path(
-        "stocks/",
-        views.gestion_api,
-        {"ressource": "stocks"},
-        name="gestion_stocks"
-    ),
-
-    path(
-        "stocks/<str:pk>/",
-        views.gestion_api,
-        {"ressource": "stocks"},
-        name="detail_stock"
+        "stock/<int:id_stock>/",
+        views.detail_mouvement_stock,
+        name="detail_mouvement_stock"
     ),
 
 ]

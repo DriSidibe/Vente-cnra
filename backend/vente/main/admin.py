@@ -1,152 +1,310 @@
-from django.contrib import admin
 
-from .models import (
+from django.contrib import admin
+from django.contrib.auth.admin import UserAdmin
+
+from main.models import (
     Utilisateur,
-    Personnel,
+    ProfilUtilisateur,
     Client,
     CategorieProduit,
     Produit,
+    DetailProduit,
+    ProduitDetailProduit,
     Contrat,
     Versement,
     Livraison,
-    BonLivraison,
     Stock,
 )
 
 
 @admin.register(Utilisateur)
-class UtilisateurAdmin(admin.ModelAdmin):
+class UtilisateurAdmin(UserAdmin):
+
+    model = Utilisateur
+
+    ordering = ("nom_utilisateur",)
+
     list_display = (
-        "matriculeutilisa",
-        "user",
-        "actif",
+        "idUtilisateur",
+        "nom_utilisateur",
+        "prenom",
+        "nom",
+        "courriel",
+        "est_actif",
+        "acces_administration",
+        "is_superuser",
+    )
+
+    list_filter = (
+        "est_actif",
+        "acces_administration",
+        "is_superuser",
+    )
+
+    search_fields = (
+        "nom_utilisateur",
+        "prenom",
+        "nom",
+        "courriel",
+    )
+
+    readonly_fields = (
+        "last_login",
         "date_creation",
     )
-    search_fields = ("user__username", "user__email")
-    list_filter = ("actif",)
 
-
-@admin.register(Personnel)
-class PersonnelAdmin(admin.ModelAdmin):
-    list_display = (
-        "matriculeperso",
-        "nom_prenom",
-        "fonction",
-        "contactperso",
-        "actif",
+    fieldsets = (
+        ("Authentification", {
+            "fields": (
+                "nom_utilisateur",
+                "password",
+            )
+        }),
+        ("Informations personnelles", {
+            "fields": (
+                "prenom",
+                "nom",
+                "courriel",
+            )
+        }),
+        ("Autorisations", {
+            "fields": (
+                "est_actif",
+                "acces_administration",
+                "is_superuser",
+                "groups",
+                "user_permissions",
+            )
+        }),
+        ("Dates", {
+            "fields": (
+                "last_login",
+                "date_creation",
+            )
+        }),
     )
-    search_fields = ("nom_prenom", "contactperso")
-    list_filter = ("fonction", "actif")
+
+    add_fieldsets = (
+        ("Création d'un utilisateur", {
+            "classes": ("wide",),
+            "fields": (
+                "nom_utilisateur",
+                "password1",
+                "password2",
+                "prenom",
+                "nom",
+                "courriel",
+                "est_actif",
+                "acces_administration",
+                "is_superuser",
+            ),
+        }),
+    )
+
+
+@admin.register(ProfilUtilisateur)
+class ProfilUtilisateurAdmin(admin.ModelAdmin):
+
+    list_display = (
+        "idProfil",
+        "user",
+        "fonction",
+        "contact_profil",
+        "api_key",
+        "date_expiration_cle_api",
+    )
+
+    search_fields = (
+        "user__nom_utilisateur",
+        "user__prenom",
+        "user__nom",
+        "fonction",
+    )
 
 
 @admin.register(Client)
 class ClientAdmin(admin.ModelAdmin):
+
     list_display = (
-        "codeclient",
+        "idClient",
+        "code_client",
         "nom_prenom",
         "contact",
+        "courriel",
         "region",
-        "email",
+        "utilisateur",
     )
-    search_fields = ("codeclient", "nom_prenom", "contact")
+
+    search_fields = (
+        "code_client",
+        "nom_prenom",
+        "contact",
+        "courriel",
+    )
+
     list_filter = ("region",)
 
 
 @admin.register(CategorieProduit)
 class CategorieProduitAdmin(admin.ModelAdmin):
-    list_display = ("id_categorie", "nom_categorie", "actif")
+
+    list_display = (
+        "idCategorie",
+        "nom_categorie",
+        "actif",
+    )
+
     search_fields = ("nom_categorie",)
+
     list_filter = ("actif",)
 
 
 @admin.register(Produit)
 class ProduitAdmin(admin.ModelAdmin):
+
     list_display = (
-        "codeproduit",
-        "designationprod",
-        "prix_unitaire_local",
-        "prix_unitaire_externe",
-        "stockdisponible",
+        "Id_Produit",
+        "code_produit",
+        "designation",
+        "categorie",
+        "stock_disponible",
         "seuil_alerte",
+        "stock_faible",
         "actif",
     )
-    search_fields = ("codeproduit", "designationprod")
-    list_filter = ("actif", "categorie")
+
+    search_fields = (
+        "code_produit",
+        "designation",
+    )
+
+    list_filter = (
+        "categorie",
+        "actif",
+    )
+
+
+@admin.register(DetailProduit)
+class DetailProduitAdmin(admin.ModelAdmin):
+
+    list_display = (
+        "idDetailproduit",
+        "prix_unitaire_local",
+        "prix_unitaire_externe",
+    )
+
+    ordering = ("idDetailproduit",)
+
+
+@admin.register(ProduitDetailProduit)
+class ProduitDetailProduitAdmin(admin.ModelAdmin):
+
+    list_display = (
+        "IdProduitDetailProduit",
+        "produit",
+        "detail_produit",
+        "date_debut",
+        "date_fin",
+        "est_promotion",
+    )
+
+    list_filter = ("est_promotion",)
 
 
 @admin.register(Contrat)
 class ContratAdmin(admin.ModelAdmin):
+
     list_display = (
-        "numcontrat",
+        "idContrat",
+        "num_contrat",
         "client",
-        "produit",
-        "datecontrat",
-        "typevente",
+        "produit_detail",
+        "type_vente",
         "quantite",
-        "prix_unitaire",
         "montant_total",
         "statut",
     )
-    search_fields = ("numcontrat", "client__nom_prenom")
-    list_filter = ("typevente", "statut", "datecontrat")
+
+    search_fields = (
+        "num_contrat",
+        "client__nom_prenom",
+    )
+
+    list_filter = (
+        "type_vente",
+        "mode_paiement",
+        "statut",
+    )
+
 
 
 @admin.register(Versement)
 class VersementAdmin(admin.ModelAdmin):
+
     list_display = (
-        "numversement",
+        "idVersement",
+        "num_versement",
         "contrat",
-        "dateversement",
+        "date_heure_versement",
         "montant_verse",
-        "modepaiement",
+        "mode_paiement",
+        "statut",
     )
-    search_fields = ("numversement", "contrat__numcontrat")
-    list_filter = ("modepaiement", "dateversement")
+
+    search_fields = (
+        "num_versement",
+        "contrat__num_contrat",
+    )
+
+    list_filter = (
+        "mode_paiement",
+        "statut",
+        "date_heure_versement",
+    )
+
+    ordering = (
+        "-date_heure_versement",
+    )
+
 
 
 @admin.register(Livraison)
 class LivraisonAdmin(admin.ModelAdmin):
+
     list_display = (
-        "numlivraison",
+        "idLivraison",
+        "num_livraison",
         "contrat",
-        "datelivraison",
-        "statut",
+        "date_heure_livraison",
+        "quantite_livree",
     )
-    search_fields = ("numlivraison", "contrat__numcontrat")
-    list_filter = ("statut", "datelivraison")
 
-
-@admin.register(BonLivraison)
-class BonLivraisonAdmin(admin.ModelAdmin):
-    list_display = (
-        "idbonlivre",
-        "numero_bon",
-        "date_emission",
-        "livraison",
+    search_fields = (
+        "num_livraison",
+        "contrat__num_contrat",
     )
-    search_fields = ("numero_bon",)
 
 
 @admin.register(Stock)
 class StockAdmin(admin.ModelAdmin):
-    list_display = (
-        "numstock",
-        "produit",
-        "type_stock",
-        "quantite",
-        "date_stock",
-        "utilisateur",
-    )
 
-    list_filter = (
-        "type_stock",
-        "date_stock",
+    list_display = (
+        "idStock",
+        "num_stock",
+        "produit",
+        "date_mouvement",
+        "type_mouvement",
+        "quantite",
+        "stock_initial",
+        "stock_final",
     )
 
     search_fields = (
-        "numstock",
-        "produit__designationprod",
-        "motif",
+        "num_stock",
+        "produit__designation",
     )
 
-    ordering = ("-date_stock",)
+    list_filter = (
+        "type_mouvement",
+        "date_mouvement",
+    )

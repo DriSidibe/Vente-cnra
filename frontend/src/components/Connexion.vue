@@ -7,15 +7,23 @@ import { connecter } from '@/utils/scripts/auth'
 const route = useRoute()
 const router = useRouter()
 
+// ==========================================================
+// ETATS
+// ==========================================================
+
 const enCours = ref(false)
 const erreur = ref('')
 
 let minuteur: ReturnType<typeof setTimeout> | undefined
 
 const credentials = ref({
-    username: '',
+    nom_utilisateur: '',
     password: ''
 })
+
+// ==========================================================
+// NOTIFICATIONS
+// ==========================================================
 
 function closeNotification() {
     if (minuteur) {
@@ -28,13 +36,23 @@ function closeNotification() {
 
 function showError(message: string) {
     closeNotification()
+
     erreur.value = message
-    minuteur = setTimeout(closeNotification, 6000)
+
+    minuteur = setTimeout(() => {
+        closeNotification()
+    }, 6000)
 }
 
 onBeforeUnmount(() => {
-    if (minuteur) clearTimeout(minuteur)
+    if (minuteur) {
+        clearTimeout(minuteur)
+    }
 })
+
+// ==========================================================
+// CONNEXION
+// ==========================================================
 
 async function login() {
     if (enCours.value) return
@@ -43,7 +61,10 @@ async function login() {
     enCours.value = true
 
     try {
-        await connecter(credentials.value)
+        await connecter({
+            nom_utilisateur: credentials.value.nom_utilisateur,
+            password: credentials.value.password
+        })
 
         // Redirection uniquement vers une adresse interne
         const redirect = route.query.redirect
@@ -53,7 +74,9 @@ async function login() {
             /^\/(?!\/)/.test(redirect)
 
         await router.replace(
-            interne ? redirect : { name: 'tableau-de-bord' }
+            interne
+                ? redirect
+                : { name: 'tableau-de-bord' }
         )
 
     } catch (e) {
@@ -62,6 +85,7 @@ async function login() {
                 ? e.message
                 : 'Une erreur est survenue lors de la connexion.'
         )
+
     } finally {
         enCours.value = false
     }
@@ -76,8 +100,11 @@ async function login() {
             v-if="erreur"
             class="notification error show"
             role="alert"
+            aria-live="assertive"
         >
-            <div class="notification-icon">⚠️</div>
+            <div class="notification-icon">
+                ⚠️
+            </div>
 
             <div class="notification-content">
                 <strong>Erreur de connexion</strong>
@@ -87,7 +114,7 @@ async function login() {
             <button
                 type="button"
                 class="close-notification"
-                aria-label="Fermer"
+                aria-label="Fermer la notification"
                 @click="closeNotification"
             >
                 ×
@@ -102,16 +129,20 @@ async function login() {
 
                 <!-- IDENTITÉ CNRA -->
                 <div class="logo-container">
-                     <img
-    src="/logo-syg-vente.png"
-    alt="Logo SYG Vente - Les produits du CNRA à portée de main"
-    class="logo-syg"
-  />
-                    
+
+                    <img
+                        src="/logo-syg-vente.png"
+                        alt="Logo SYG Vente - Les produits du CNRA à portée de main"
+                        class="logo-syg"
+                    />
+
                 </div>
 
                 <!-- FORMULAIRE DE CONNEXION -->
-                <form class="form" @submit.prevent="login">
+                <form
+                    class="form"
+                    @submit.prevent="login"
+                >
 
                     <h2>Bienvenue !</h2>
 
@@ -119,23 +150,29 @@ async function login() {
                         Connectez-vous à votre espace de gestion
                     </p>
 
+                    <!-- NOM UTILISATEUR -->
                     <div class="form-group">
-                        <label for="username">
+
+                        <label for="nom_utilisateur">
                             Nom d'utilisateur
                         </label>
 
                         <input
-                            id="username"
+                            id="nom_utilisateur"
                             type="text"
-                            name="username"
+                            name="nom_utilisateur"
                             placeholder="Votre nom d'utilisateur"
-                            v-model.trim="credentials.username"
+                            v-model.trim="credentials.nom_utilisateur"
                             autocomplete="username"
                             required
+                            :disabled="enCours"
                         >
+
                     </div>
 
+                    <!-- MOT DE PASSE -->
                     <div class="form-group">
+
                         <label for="password">
                             Mot de passe
                         </label>
@@ -148,14 +185,18 @@ async function login() {
                             v-model="credentials.password"
                             autocomplete="current-password"
                             required
+                            :disabled="enCours"
                         >
+
                     </div>
 
+                    <!-- BOUTON CONNEXION -->
                     <button
                         type="submit"
                         class="submit-btn"
                         :disabled="enCours"
                     >
+
                         <span v-if="!enCours">
                             Se connecter
                         </span>
@@ -163,6 +204,7 @@ async function login() {
                         <span v-else>
                             Connexion en cours...
                         </span>
+
                     </button>
 
                 </form>
@@ -177,6 +219,7 @@ async function login() {
             </div>
 
         </div>
+
     </div>
 </template>
 
@@ -188,22 +231,37 @@ async function login() {
     font-family: 'Roboto', Arial, sans-serif;
 }
 
+/* ==========================================================
+   PAGE
+========================================================== */
+
 .page-connexion {
     min-height: 100vh;
-    background: linear-gradient(135deg, #176b3a, #104b2b, #092f1c);
+    background: linear-gradient(
+        135deg,
+        #176b3a,
+        #104b2b,
+        #092f1c
+    );
     display: flex;
     justify-content: center;
     align-items: center;
     padding: 20px;
 }
 
-/* CONTENEUR */
+/* ==========================================================
+   CONTENEUR
+========================================================== */
+
 .container {
     width: 100%;
     max-width: 450px;
 }
 
-/* CARTE DE CONNEXION */
+/* ==========================================================
+   CARTE DE CONNEXION
+========================================================== */
+
 .login-box {
     background: rgba(255, 255, 255, 0.97);
     padding: 38px 35px;
@@ -211,32 +269,32 @@ async function login() {
     box-shadow: 0 15px 45px rgba(0, 0, 0, 0.25);
 }
 
-/* LOGO */
+/* ==========================================================
+   LOGO
+========================================================== */
+
 .logo-container {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  width: 100%;
-  margin-bottom: 25px;
-  flex-direction: column;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    width: 100%;
+    margin-bottom: 25px;
+    flex-direction: column;
 }
 
 .logo-syg {
-  display: block;
-  width: 40%;
-  max-width: 420px;
-  height: auto;
-  object-fit: contain;
+    display: block;
+    width: 40%;
+    max-width: 420px;
+    min-width: 130px;
+    height: auto;
+    object-fit: contain;
 }
 
-.logo p {
-    font-size: 13px;
-    color: #718276;
-    margin-top: 8px;
-    line-height: 1.5;
-}
+/* ==========================================================
+   FORMULAIRE
+========================================================== */
 
-/* FORMULAIRE */
 .form h2 {
     color: #17472c;
     font-size: 24px;
@@ -249,7 +307,10 @@ async function login() {
     margin-bottom: 25px;
 }
 
-/* CHAMPS */
+/* ==========================================================
+   CHAMPS
+========================================================== */
+
 .form-group {
     margin-bottom: 19px;
 }
@@ -283,13 +344,25 @@ async function login() {
     color: #a0aea3;
 }
 
-/* BOUTON */
+.form-group input:disabled {
+    background: #f2f5f3;
+    cursor: not-allowed;
+}
+
+/* ==========================================================
+   BOUTON
+========================================================== */
+
 .submit-btn {
     width: 100%;
     height: 49px;
     border: none;
     border-radius: 8px;
-    background: linear-gradient(135deg, #23834a, #176b3a);
+    background: linear-gradient(
+        135deg,
+        #23834a,
+        #176b3a
+    );
     color: white;
     font-size: 15px;
     font-weight: 700;
@@ -308,7 +381,10 @@ async function login() {
     cursor: not-allowed;
 }
 
-/* PIED DE PAGE */
+/* ==========================================================
+   PIED DE PAGE
+========================================================== */
+
 .footer {
     text-align: center;
     color: #87968b;
@@ -317,7 +393,10 @@ async function login() {
     margin-top: 28px;
 }
 
-/* NOTIFICATIONS */
+/* ==========================================================
+   NOTIFICATIONS
+========================================================== */
+
 .notification {
     position: fixed;
     top: 25px;
@@ -330,7 +409,7 @@ async function login() {
     gap: 15px;
     padding: 18px;
     border-radius: 12px;
-    box-shadow: 0 8px 30px rgba(0,0,0,.15);
+    box-shadow: 0 8px 30px rgba(0, 0, 0, .15);
     transform: translateX(120%);
     opacity: 0;
     transition: all .5s ease;
@@ -355,6 +434,11 @@ async function login() {
     font-size: 25px;
 }
 
+.notification-content {
+    flex: 1;
+    min-width: 0;
+}
+
 .notification-content strong {
     display: block;
     color: #17472c;
@@ -366,6 +450,7 @@ async function login() {
     color: #718276;
     font-size: 13px;
     line-height: 1.4;
+    overflow-wrap: anywhere;
 }
 
 .close-notification {
@@ -388,24 +473,33 @@ async function login() {
 }
 
 @keyframes progress {
-    from { width: 100%; }
-    to { width: 0; }
-}
-
-/* RESPONSIVE */
-@media (max-width: 480px) {
-    .login-box {
-        padding: 30px 22px;
+    from {
+        width: 100%;
     }
 
-    .logo h1 {
-        font-size: 26px;
+    to {
+        width: 0;
+    }
+}
+
+/* ==========================================================
+   RESPONSIVE
+========================================================== */
+
+@media (max-width: 480px) {
+
+    .login-box {
+        padding: 30px 22px;
     }
 
     .notification {
         width: calc(100% - 30px);
         right: 15px;
         top: 15px;
+    }
+
+    .logo-syg {
+        width: 55%;
     }
 }
 </style>

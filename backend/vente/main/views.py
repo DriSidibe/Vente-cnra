@@ -1,12 +1,15 @@
 
-import uuid
+import secrets
+from datetime import timedelta
+from decimal import Decimal
 
-from django.contrib.auth import authenticate, get_user_model
-from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import transaction, IntegrityError
-from django.db.models.deletion import ProtectedError
+from django.contrib.auth import authenticate
+from django.db import transaction
+from django.db.models import Sum
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 
+from rest_framework import status
 from rest_framework.decorators import (
     api_view,
     authentication_classes,
@@ -14,78 +17,98 @@ from rest_framework.decorators import (
 )
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
-from rest_framework import status
-
-from main.helpers import generateNewApiKey, isApiKeyExpired
 
 from main.models import (
-    UserProfile,
     Utilisateur,
-    Personnel,
+    ProfilUtilisateur,
     Client,
     CategorieProduit,
     Produit,
+    DetailProduit,
+    ProduitDetailProduit,
     Contrat,
     Versement,
     Livraison,
-    BonLivraison,
     Stock,
 )
 
-from .serializers.users_serializer import (
+from main.serializers.users_serializer import (
     ConnexionSerializer,
     InscriptionSerializer,
-    UserProfileSerializer,
     UserSerializer,
 )
 
-from .serializers.commercial_serializer import (
+from main.serializers.commercial_serializer import (
     UtilisateurSerializer,
-    PersonnelSerializer,
+    ProfilUtilisateurSerializer,
     ClientSerializer,
     CategorieProduitSerializer,
     ProduitSerializer,
+    DetailProduitSerializer,
+    ProduitDetailProduitSerializer,
     ContratSerializer,
     VersementSerializer,
     LivraisonSerializer,
-    BonLivraisonSerializer,
     StockSerializer,
 )
 
 
-User = get_user_model()
+# ==========================================================
+# 1. OUTILS COMMUNS
+# ==========================================================
 
-
-# =====================================================
-# OUTILS
-# =====================================================
-
-def erreur_validation(exc):
-    if hasattr(exc, "messages"):
-        return {"error": exc.messages}
-
-    return {"error": str(exc)}
-
-
-def generer_numero_stock():
-    return f"STK-{uuid.uuid4().hex[:12].upper()}"
-
-
-# =====================================================
-# 1. AUTHENTIFICATION
-# =====================================================
-
-def ouvrir_session(user):
-
-    profil, _ = UserProfile.objects.get_or_create(
-        user=user
+def erreur(message, code=status.HTTP_400_BAD_REQUEST):
+    return Response(
+        {"detail": message},
+        status=code
     )
 
-    if isApiKeyExpired(profil):
-        generateNewApiKey(profil)
 
-    return UserProfileSerializer(profil).data
+def obtenir_profil(utilisateur):
+    profil, _ = ProfilUtilisateur.objects.get_or_create(
+        user=utilisateur,
+        defaults={
+            "fonction": "Non renseignée",
+            "contact_profil": "",
+        }
+    )
+    return profil
 
+
+def ouvrir_session(utilisateur):
+    profil = obtenir_profil(utilisateur)
+
+    profil.api_key = secrets.token_urlsafe(48)
+    profil.date_expiration_cle_api = (
+        timezone.now() + timedelta(days=30)
+    )
+    profil.save(
+        update_fields=[
+            "api_key",
+            "date_expiration_cle_api",
+        ]
+    )
+
+    return {
+        "user": UserSerializer(utilisateur).data,
+        "api_key": profil.api_key,
+        "api_key_expiration_datetime": (
+            profil.date_expiration_cle_api
+        ),
+    }
+
+
+def verifier_droit_administration(utilisateur):
+    return (
+        utilisateur.is_authenticated
+        and utilisateur.est_actif
+        and utilisateur.acces_administration
+    )
+
+
+# ==========================================================
+# 2. AUTHENTIFICATION
+# ==========================================================
 
 @api_view(["POST"])
 @authentication_classes([])
@@ -95,39 +118,37 @@ def connexion(request):
     serializer = ConnexionSerializer(data=request.data)
 
     if not serializer.is_valid():
-
+        print("ERREUR CONNEXION :", serializer.errors)
+        print("DONNEES RECUES :", request.data)
         return Response(
-            {
-                "error": (
-                    "Le nom d'utilisateur et le mot de passe "
-                    "sont requis."
-                )
-            },
+            serializer.errors,
             status=status.HTTP_400_BAD_REQUEST
-        )
-
-    user = authenticate(
-        request,
-        **serializer.validated_data
     )
 
-    if user is None:
+    donnees = serializer.validated_data
 
-        return Response(
-            {
-                "error": "Nom d'utilisateur ou mot de passe incorrect."
-            },
-            status=status.HTTP_401_UNAUTHORIZED
+    utilisateur = authenticate(
+    request,
+    nom_utilisateur=donnees["nom_utilisateur"],
+    password=donnees["password"]
+    )
+
+    if utilisateur is None:
+        return erreur(
+            "Nom d'utilisateur ou mot de passe incorrect.",
+            status.HTTP_401_UNAUTHORIZED
         )
 
-    if not user.is_active:
-
-        return Response(
-            {"error": "Ce compte est désactivé."},
-            status=status.HTTP_403_FORBIDDEN
+    if not utilisateur.est_actif:
+        return erreur(
+            "Ce compte est désactivé.",
+            status.HTTP_403_FORBIDDEN
         )
 
-    return Response(ouvrir_session(user))
+    return Response(
+        ouvrir_session(utilisateur),
+        status=status.HTTP_200_OK
+    )
 
 
 @api_view(["POST"])
@@ -138,58 +159,38 @@ def inscription(request):
     serializer = InscriptionSerializer(data=request.data)
 
     if not serializer.is_valid():
-
         return Response(
             serializer.errors,
             status=status.HTTP_400_BAD_REQUEST
         )
 
-    try:
+    utilisateur = serializer.save()
 
-        with transaction.atomic():
-
-            user = serializer.save()
-            donnees = ouvrir_session(user)
-
-        return Response(
-            donnees,
-            status=status.HTTP_201_CREATED
-        )
-
-    except IntegrityError:
-
-        return Response(
-            {"error": "Ce compte existe déjà."},
-            status=status.HTTP_400_BAD_REQUEST
-        )
+    return Response(
+        ouvrir_session(utilisateur),
+        status=status.HTTP_201_CREATED
+    )
 
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def deconnexion(request):
 
-    profil = request.auth
-
-    if profil is None or not hasattr(profil, "api_key"):
-
-        return Response(
-            {"error": "Session invalide."},
-            status=status.HTTP_401_UNAUTHORIZED
-        )
+    profil = obtenir_profil(request.user)
 
     profil.api_key = None
-    profil.api_key_expiration_datetime = None
-
+    profil.date_expiration_cle_api = None
     profil.save(
         update_fields=[
             "api_key",
-            "api_key_expiration_datetime"
+            "date_expiration_cle_api",
         ]
     )
 
-    return Response({
-        "message": "Déconnexion réussie."
-    })
+    return Response(
+        {"message": "Déconnexion effectuée."},
+        status=status.HTTP_200_OK
+    )
 
 
 @api_view(["GET"])
@@ -197,7 +198,8 @@ def deconnexion(request):
 def moi(request):
 
     return Response(
-        UserSerializer(request.user).data
+        UserSerializer(request.user).data,
+        status=status.HTTP_200_OK
     )
 
 
@@ -205,727 +207,842 @@ def moi(request):
 @permission_classes([IsAuthenticated])
 def users(request):
 
-    utilisateurs = User.objects.order_by("id")
+    utilisateurs = Utilisateur.objects.all()
 
-    serializer = UserSerializer(
-        utilisateurs,
-        many=True
+    return Response(
+        UserSerializer(utilisateurs, many=True).data
     )
 
-    return Response(serializer.data)
 
+# ==========================================================
+# 3. UTILISATEURS
+# ==========================================================
 
-# =====================================================
-# 2. CONFIGURATION DES API
-# =====================================================
-
-API_MODELES = {
-
-    "categories": (
-        CategorieProduit,
-        CategorieProduitSerializer
-    ),
-
-    "utilisateurs": (
-        Utilisateur,
-        UtilisateurSerializer
-    ),
-
-    "personnels": (
-        Personnel,
-        PersonnelSerializer
-    ),
-
-    "clients": (
-        Client,
-        ClientSerializer
-    ),
-
-    "produits": (
-        Produit,
-        ProduitSerializer
-    ),
-
-    "contrats": (
-        Contrat,
-        ContratSerializer
-    ),
-
-    "versements": (
-        Versement,
-        VersementSerializer
-    ),
-
-    "livraisons": (
-        Livraison,
-        LivraisonSerializer
-    ),
-
-    "bons-livraison": (
-        BonLivraison,
-        BonLivraisonSerializer
-    ),
-
-    "stocks": (
-        Stock,
-        StockSerializer
-    ),
-}
-
-
-# =====================================================
-# 3. API CRUD GENERIQUE
-# =====================================================
-
-@api_view(["GET", "POST", "PUT", "PATCH", "DELETE"])
+@api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
-def gestion_api(request, ressource, pk=None):
-
-    configuration = API_MODELES.get(ressource)
-
-    if configuration is None:
-
-        return Response(
-            {"error": "Ressource introuvable."},
-            status=status.HTTP_404_NOT_FOUND
-        )
-
-    modele, serializer_class = configuration
-
-    objet = None
-
-    if pk is not None:
-
-        objet = get_object_or_404(
-            modele,
-            pk=pk
-        )
-
-    # GET : LISTE OU DETAIL
+def utilisateurs(request):
 
     if request.method == "GET":
+        donnees = Utilisateur.objects.all()
 
-        if objet is not None:
-
-            serializer = serializer_class(objet)
-
-            return Response(serializer.data)
-
-        objets = modele.objects.all()
-
-        for champ in modele._meta.concrete_fields:
-
-            valeur = request.query_params.get(champ.name)
-
-            if valeur is not None:
-
-                objets = objets.filter(
-                    **{champ.name: valeur}
-                )
-
-        serializer = serializer_class(
-            objets,
-            many=True
+        return Response(
+            UtilisateurSerializer(donnees, many=True).data
         )
 
-        return Response(serializer.data)
-
-    # POST : AJOUT
-
-    if request.method == "POST":
-
-        if pk is not None:
-
-            return Response(
-                {"error": "Utilise l'URL de la liste pour ajouter."},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-        serializer = serializer_class(
-            data=request.data
+    if not verifier_droit_administration(request.user):
+        return erreur(
+            "Vous n'avez pas le droit de créer un utilisateur.",
+            status.HTTP_403_FORBIDDEN
         )
 
-        if not serializer.is_valid():
+    serializer = UtilisateurSerializer(data=request.data)
+
+    if serializer.is_valid():
+        utilisateur = serializer.save()
+
+        return Response(
+            UtilisateurSerializer(utilisateur).data,
+            status=status.HTTP_201_CREATED
+        )
+
+    return Response(
+        serializer.errors,
+        status=status.HTTP_400_BAD_REQUEST
+    )
 
 
-            return Response(
-                serializer.errors,
-                status=status.HTTP_400_BAD_REQUEST
-            )
+@api_view(["GET", "PUT", "PATCH", "DELETE"])
+@permission_classes([IsAuthenticated])
+def detail_utilisateur(request, id_utilisateur):
 
-        try:
+    utilisateur = get_object_or_404(
+        Utilisateur,
+        pk=id_utilisateur
+    )
 
-            with transaction.atomic():
-                objet = serializer.save()
+    if request.method == "GET":
+        return Response(
+            UtilisateurSerializer(utilisateur).data
+        )
 
-            return Response(
-                serializer_class(objet).data,
-                status=status.HTTP_201_CREATED
-            )
-
-        except IntegrityError as e:
-
-            return Response(
-                {"error": "Conflit de données lors de l'enregistrement."},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-        except DjangoValidationError as exc:
-
-            return Response(
-                erreur_validation(exc),
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-    # PUT / PATCH : MODIFICATION
+    if not verifier_droit_administration(request.user):
+        return erreur(
+            "Vous n'avez pas le droit de modifier cet utilisateur.",
+            status.HTTP_403_FORBIDDEN
+        )
 
     if request.method in ["PUT", "PATCH"]:
 
-        if objet is None:
-
-            return Response(
-                {"error": "Identifiant manquant."},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-        serializer = serializer_class(
-            objet,
+        serializer = UtilisateurSerializer(
+            utilisateur,
             data=request.data,
             partial=(request.method == "PATCH")
         )
 
-        if not serializer.is_valid():
+        if serializer.is_valid():
+            serializer.save()
 
-            return Response(
-                serializer.errors,
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-        try:
-
-            with transaction.atomic():
-
-                objet = serializer.save()
-
-            return Response(
-                serializer_class(objet).data,
-                status=status.HTTP_200_OK
-            )
-
-        except IntegrityError:
-
-            return Response(
-                {"error": "Conflit de données lors de la modification."},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-        except DjangoValidationError as exc:
-
-            return Response(
-                erreur_validation(exc),
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-    # DELETE : SUPPRESSION
-
-    if request.method == "DELETE":
-
-        if objet is None:
-
-            return Response(
-                {"error": "Identifiant manquant."},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-        try:
-
-            with transaction.atomic():
-
-                objet.delete()
-
-            return Response(
-                {"message": "Suppression effectuée avec succès."},
-                status=status.HTTP_200_OK
-            )
-
-        except ProtectedError:
-
-            return Response(
-                {
-                    "error": (
-                        "Suppression impossible : cet élément "
-                        "est utilisé par d'autres enregistrements."
-                    )
-                },
-                status=status.HTTP_409_CONFLICT
-            )
-
-        except DjangoValidationError as exc:
-
-            return Response(
-                erreur_validation(exc),
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-        except IntegrityError:
-
-            return Response(
-                {"error": "Impossible de supprimer cet élément."},
-                status=status.HTTP_409_CONFLICT
-            )
-
-
-# =====================================================
-# 4. CONFIRMATION D'UNE LIVRAISON
-# =====================================================
-
-@api_view(["POST"])
-@permission_classes([IsAuthenticated])
-@transaction.atomic
-def confirmer_livraison(request, numlivraison):
-
-    livraison = get_object_or_404(
-        Livraison.objects.select_for_update(),
-        numlivraison=numlivraison
-    )
-
-    if livraison.statut == "ANNULEE":
-
-        return Response(
-            {
-                "error": "Une livraison annulée ne peut pas être confirmée."
-            },
-            status=status.HTTP_400_BAD_REQUEST
-        )
-
-    if livraison.statut == "LIVREE":
-
-        return Response(
-            {
-                "message": "Cette livraison est déjà confirmée."
-            },
-            status=status.HTTP_200_OK
-        )
-
-    if livraison.quantite_livree <= 0:
-
-        return Response(
-            {
-                "error": "La quantité livrée doit être supérieure à zéro."
-            },
-            status=status.HTTP_400_BAD_REQUEST
-        )
-
-    contrat = livraison.contrat
-
-    deja_livre = contrat.cumul_livraison
-
-    if deja_livre + livraison.quantite_livree > contrat.quantite:
-
-        return Response(
-            {
-                "error": (
-                    "La quantité livrée dépasse la quantité "
-                    "commandée dans le contrat."
-                )
-            },
-            status=status.HTTP_400_BAD_REQUEST
-        )
-
-    # Vérifier si une sortie de stock existe déjà
-    stock_existant = Stock.objects.filter(
-        livraison=livraison
-    ).first()
-
-    if stock_existant:
-
-        if (
-            stock_existant.type_stock != "SORTIE"
-            or stock_existant.produit_id != contrat.produit_id
-            or stock_existant.quantite != livraison.quantite_livree
-        ):
-
-            return Response(
-                {
-                    "error": (
-                        "Une opération de stock incompatible "
-                        "est déjà associée à cette livraison."
-                    )
-                },
-                status=status.HTTP_409_CONFLICT
-            )
-
-    else:
-
-        # Créer la sortie de stock.
-        # Stock.save() actualise automatiquement le stock produit.
-        Stock.objects.create(
-            numstock=generer_numero_stock(),
-            type_stock="SORTIE",
-            quantite=livraison.quantite_livree,
-            motif=f"Livraison {livraison.numlivraison}",
-            observation=(
-                f"Sortie de stock liée au contrat {contrat.numcontrat}"
-            ),
-            produit=contrat.produit,
-            utilisateur=livraison.utilisateur,
-            contrat=contrat,
-            livraison=livraison
-        )
-
-    livraison.statut = "LIVREE"
-
-    livraison.save(
-        update_fields=["statut"]
-    )
-
-    return Response(
-        {
-            "message": "Livraison confirmée avec succès.",
-            "numlivraison": livraison.numlivraison,
-            "numcontrat": contrat.numcontrat,
-            "produit": contrat.produit.designationprod,
-            "quantite_livree": livraison.quantite_livree,
-            "statut": livraison.statut,
-            "stock_restant": contrat.produit.stockdisponible
-        },
-        status=status.HTTP_200_OK
-    )
-
-
-# =====================================================
-# 5. HISTORIQUE DU STOCK D'UN PRODUIT
-# =====================================================
-
-@api_view(["GET"])
-@permission_classes([IsAuthenticated])
-def historique_stocks_produit(request, codeproduit):
-
-    produit = get_object_or_404(
-        Produit,
-        codeproduit=codeproduit
-    )
-
-    stocks = Stock.objects.filter(
-        produit=produit
-    ).select_related(
-        "produit",
-        "contrat",
-        "livraison",
-        "utilisateur"
-    ).order_by("-date_stock")
-
-    serializer = StockSerializer(
-        stocks,
-        many=True
-    )
-
-    return Response(
-        {
-            "produit": produit.designationprod,
-            "stockdisponible": produit.stockdisponible,
-            "historique": serializer.data
-        },
-        status=status.HTTP_200_OK
-    )
-
-
-# =====================================================
-# 6. LISTE DES CONTRATS
-# =====================================================
-
-@api_view(["GET"])
-@permission_classes([IsAuthenticated])
-def contrats(request):
-
-    objets = Contrat.objects.select_related(
-        "client",
-        "produit",
-        "utilisateur"
-    ).prefetch_related(
-        "versements",
-        "livraisons"
-    ).order_by("-datecontrat")
-
-    serializer = ContratSerializer(
-        objets,
-        many=True
-    )
-
-    return Response(serializer.data)
-
-
-# =====================================================
-# 7. LISTE DES OPERATIONS DE STOCK
-# =====================================================
-
-@api_view(["GET"])
-@permission_classes([IsAuthenticated])
-def stocks(request):
-
-    objets = Stock.objects.select_related(
-        "produit",
-        "contrat",
-        "livraison",
-        "utilisateur"
-    ).order_by("-date_stock")
-
-    serializer = StockSerializer(
-        objets,
-        many=True
-    )
-
-    return Response(serializer.data)
-
-
-
-# =====================================================
-# GESTION DES CLIENTS
-# =====================================================
-
-def generer_code_client():
-    """
-    Génère automatiquement un code client :
-    Cli-000001, Cli-000002, etc.
-    """
-
-    codes = Client.objects.filter(
-        codeclient__startswith="Cli-"
-    ).values_list("codeclient", flat=True)
-
-    maximum = 0
-
-    for code in codes:
-        try:
-            numero = int(code.replace("Cli-", ""))
-
-            if numero > maximum:
-                maximum = numero
-
-        except (ValueError, TypeError):
-            continue
-
-    return f"Cli-{maximum + 1:06d}"
-
-
-@api_view(["GET", "POST"])
-@permission_classes([IsAuthenticated])
-def gestion_clients(request):
-
-    # -----------------------------------------
-    # GET : AFFICHER TOUS LES CLIENTS
-    # -----------------------------------------
-    print("Données reçues pour création client :")
-
-    if request.method == "GET":
-
-        objets = Client.objects.select_related(
-            "utilisateur"
-        ).order_by("-date_creation")
-
-        serializer = ClientSerializer(
-            objets,
-            many=True
-        )
-
-        return Response(
-            serializer.data,
-            status=status.HTTP_200_OK
-        )
-
-    # -----------------------------------------
-    # POST : CRÉER UN NOUVEAU CLIENT
-    # -----------------------------------------
-
-    if request.method == "POST":
-
-        try:
-            print("Données reçues pour création client :", donnees)
-
-
-            with transaction.atomic():
-
-                # Récupérer le profil CNRA de l'utilisateur connecté
-                try:
-                    profil_utilisateur = Utilisateur.objects.get(
-                        user=request.user
-                    )
-
-                except Utilisateur.DoesNotExist:
-
-                    return Response(
-                        {
-                            "error": (
-                                "Votre compte ne possède pas "
-                                "de profil utilisateur CNRA."
-                            )
-                        },
-                        status=status.HTTP_403_FORBIDDEN
-                    )
-
-
-                # Générer le code côté serveur
-                code_client = generer_code_client()
-
-
-                # Préparer les données
-                donnees = request.data.copy()
-
-                # Le serveur contrôle le code client
-                donnees.pop("codeclient", None)
-
-                serializer = ClientSerializer(
-                    data=donnees
-                )
-
-                if not serializer.is_valid():
-
-                    return Response(
-                        serializer.errors,
-                        status=status.HTTP_400_BAD_REQUEST
-                    )
-
-                # Enregistrer le client et son créateur
-                client = serializer.save(
-                    codeclient=code_client,
-                    utilisateur=profil_utilisateur
-                )
-
-                return Response(
-                    ClientSerializer(client).data,
-                    status=status.HTTP_201_CREATED
-                )
-
-        except IntegrityError:
-
-            return Response(
-                {
-                    "error": (
-                        "Impossible de générer le code client. "
-                        "Veuillez réessayer."
-                    )
-                },
-                status=status.HTTP_409_CONFLICT
-            )
-
-        except DjangoValidationError as exc:
-
-            return Response(
-                erreur_validation(exc),
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-
-# =====================================================
-# MODIFIER UN CLIENT
-# =====================================================
-
-@api_view(["PUT", "PATCH"])
-@permission_classes([IsAuthenticated])
-def modifier_client(request, pk):
-
-    client = get_object_or_404(
-        Client,
-        pk=pk
-    )
-
-    serializer = ClientSerializer(
-        client,
-        data=request.data,
-        partial=(request.method == "PATCH")
-    )
-
-    if not serializer.is_valid():
+            return Response(serializer.data)
 
         return Response(
             serializer.errors,
             status=status.HTTP_400_BAD_REQUEST
         )
 
-    try:
+    if utilisateur == request.user:
+        return erreur(
+            "Vous ne pouvez pas supprimer votre propre compte."
+        )
 
-        with transaction.atomic():
+    utilisateur.delete()
 
-            # On conserve le code client et son créateur
-            client = serializer.save(
-                codeclient=client.codeclient,
-                utilisateur=client.utilisateur
-            )
+    return Response(
+        {"message": "Utilisateur supprimé."},
+        status=status.HTTP_200_OK
+    )
+
+
+# ==========================================================
+# 4. PROFILS UTILISATEURS
+# ==========================================================
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def profils_utilisateurs(request):
+
+    profils = ProfilUtilisateur.objects.select_related("user")
+
+    return Response(
+        ProfilUtilisateurSerializer(
+            profils,
+            many=True
+        ).data
+    )
+
+
+@api_view(["GET", "PUT", "PATCH"])
+@permission_classes([IsAuthenticated])
+def mon_profil(request):
+
+    profil = obtenir_profil(request.user)
+
+    if request.method == "GET":
+        return Response(
+            ProfilUtilisateurSerializer(profil).data
+        )
+
+    serializer = ProfilUtilisateurSerializer(
+        profil,
+        data=request.data,
+        partial=(request.method == "PATCH")
+    )
+
+    if serializer.is_valid():
+        serializer.save(
+            api_key=profil.api_key,
+            date_expiration_cle_api=profil.date_expiration_cle_api
+        )
+
+        return Response(serializer.data)
+
+    return Response(
+        serializer.errors,
+        status=status.HTTP_400_BAD_REQUEST
+    )
+
+
+# ==========================================================
+# 5. CLIENTS
+# ==========================================================
+
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
+def clients(request):
+
+    if request.method == "GET":
+        donnees = Client.objects.select_related(
+            "utilisateur"
+        ).all()
+
+        return Response(
+            ClientSerializer(donnees, many=True).data
+        )
+
+    serializer = ClientSerializer(data=request.data)
+
+    if serializer.is_valid():
+        client = serializer.save(
+            utilisateur=request.user
+        )
 
         return Response(
             ClientSerializer(client).data,
-            status=status.HTTP_200_OK
+            status=status.HTTP_201_CREATED
         )
 
-    except IntegrityError:
-
-        return Response(
-            {
-                "error": (
-                    "Conflit de données lors de la modification."
-                )
-            },
-            status=status.HTTP_400_BAD_REQUEST
-        )
-
-    except DjangoValidationError as exc:
-
-        return Response(
-            erreur_validation(exc),
-            status=status.HTTP_400_BAD_REQUEST
-        )
+    return Response(
+        serializer.errors,
+        status=status.HTTP_400_BAD_REQUEST
+    )
 
 
-# =====================================================
-# SUPPRIMER UN CLIENT
-# =====================================================
-
-@api_view(["DELETE"])
+@api_view(["GET", "PUT", "PATCH", "DELETE"])
 @permission_classes([IsAuthenticated])
-def supprimer_client(request, pk):
+def detail_client(request, id_client):
 
     client = get_object_or_404(
         Client,
-        pk=pk
+        pk=id_client
     )
 
-    try:
+    if request.method == "GET":
+        return Response(ClientSerializer(client).data)
 
-        with transaction.atomic():
+    if request.method in ["PUT", "PATCH"]:
 
-            client.delete()
-
-        return Response(
-            {
-                "message": "Client supprimé avec succès."
-            },
-            status=status.HTTP_200_OK
+        serializer = ClientSerializer(
+            client,
+            data=request.data,
+            partial=(request.method == "PATCH")
         )
 
-    except ProtectedError:
+        if serializer.is_valid():
+            serializer.save(utilisateur=client.utilisateur)
+
+            return Response(serializer.data)
 
         return Response(
-            {
-                "error": (
-                    "Suppression impossible : ce client "
-                    "est associé à un ou plusieurs contrats."
-                )
-            },
-            status=status.HTTP_409_CONFLICT
-        )
-
-    except DjangoValidationError as exc:
-
-        return Response(
-            erreur_validation(exc),
+            serializer.errors,
             status=status.HTTP_400_BAD_REQUEST
         )
 
-    except IntegrityError:
+    client.delete()
+
+    return Response(
+        {"message": "Client supprimé."},
+        status=status.HTTP_200_OK
+    )
+
+
+# ==========================================================
+# 6. CATEGORIES DE PRODUITS
+# ==========================================================
+
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
+def categories_produits(request):
+
+    if request.method == "GET":
+        donnees = CategorieProduit.objects.all()
 
         return Response(
-            {
-                "error": "Impossible de supprimer ce client."
-            },
-            status=status.HTTP_409_CONFLICT
+            CategorieProduitSerializer(
+                donnees,
+                many=True
+            ).data
         )
+
+    serializer = CategorieProduitSerializer(
+        data=request.data
+    )
+
+    if serializer.is_valid():
+        categorie = serializer.save()
+
+        return Response(
+            CategorieProduitSerializer(categorie).data,
+            status=status.HTTP_201_CREATED
+        )
+
+    return Response(
+        serializer.errors,
+        status=status.HTTP_400_BAD_REQUEST
+    )
+
+
+@api_view(["GET", "PUT", "PATCH", "DELETE"])
+@permission_classes([IsAuthenticated])
+def detail_categorie_produit(request, id_categorie):
+
+    categorie = get_object_or_404(
+        CategorieProduit,
+        pk=id_categorie
+    )
+
+    if request.method == "GET":
+        return Response(
+            CategorieProduitSerializer(categorie).data
+        )
+
+    if request.method in ["PUT", "PATCH"]:
+
+        serializer = CategorieProduitSerializer(
+            categorie,
+            data=request.data,
+            partial=(request.method == "PATCH")
+        )
+
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data)
+
+        return Response(
+            serializer.errors,
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    categorie.delete()
+
+    return Response(
+        {"message": "Catégorie supprimée."}
+    )
+
+
+# ==========================================================
+# 7. PRODUITS
+# ==========================================================
+
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
+def produits(request):
+
+    if request.method == "GET":
+        donnees = Produit.objects.select_related(
+            "categorie",
+            "utilisateur"
+        )
+
+        return Response(
+            ProduitSerializer(donnees, many=True).data
+        )
+
+    serializer = ProduitSerializer(data=request.data)
+
+    if serializer.is_valid():
+        produit = serializer.save(
+            utilisateur=request.user
+        )
+
+        return Response(
+            ProduitSerializer(produit).data,
+            status=status.HTTP_201_CREATED
+        )
+
+    return Response(
+        serializer.errors,
+        status=status.HTTP_400_BAD_REQUEST
+    )
+
+
+@api_view(["GET", "PUT", "PATCH", "DELETE"])
+@permission_classes([IsAuthenticated])
+def detail_produit(request, id_produit):
+
+    produit = get_object_or_404(
+        Produit,
+        pk=id_produit
+    )
+
+    if request.method == "GET":
+        return Response(
+            ProduitSerializer(produit).data
+        )
+
+    if request.method in ["PUT", "PATCH"]:
+
+        serializer = ProduitSerializer(
+            produit,
+            data=request.data,
+            partial=(request.method == "PATCH")
+        )
+
+        if serializer.is_valid():
+            serializer.save(
+                utilisateur=produit.utilisateur
+            )
+
+            return Response(serializer.data)
+
+        return Response(
+            serializer.errors,
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    produit.delete()
+
+    return Response(
+        {"message": "Produit supprimé."}
+    )
+
+
+# ==========================================================
+# 8. DETAILS ET TARIFS DES PRODUITS
+# ==========================================================
+
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
+def details_produits(request):
+
+    if request.method == "GET":
+        donnees = DetailProduit.objects.all()
+
+        return Response(
+            DetailProduitSerializer(
+                donnees,
+                many=True
+            ).data
+        )
+
+    serializer = DetailProduitSerializer(
+        data=request.data
+    )
+
+    if serializer.is_valid():
+        detail = serializer.save()
+
+        return Response(
+            DetailProduitSerializer(detail).data,
+            status=status.HTTP_201_CREATED
+        )
+
+    return Response(
+        serializer.errors,
+        status=status.HTTP_400_BAD_REQUEST
+    )
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
+def tarifs_produits(request):
+
+    if request.method == "GET":
+        donnees = ProduitDetailProduit.objects.select_related(
+            "produit",
+            "detail_produit"
+        )
+
+        return Response(
+            ProduitDetailProduitSerializer(
+                donnees,
+                many=True
+            ).data
+        )
+
+    serializer = ProduitDetailProduitSerializer(
+        data=request.data
+    )
+
+    if serializer.is_valid():
+        tarif = serializer.save()
+
+        return Response(
+            ProduitDetailProduitSerializer(tarif).data,
+            status=status.HTTP_201_CREATED
+        )
+
+    return Response(
+        serializer.errors,
+        status=status.HTTP_400_BAD_REQUEST
+    )
+
+
+# ==========================================================
+# 9. CONTRATS
+# ==========================================================
+
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
+def contrats(request):
+
+    if request.method == "GET":
+        donnees = Contrat.objects.select_related(
+            "client",
+            "produit_detail",
+            "cdex",
+            "directeur",
+            "utilisateur"
+        ).all()
+
+        return Response(
+            ContratSerializer(donnees, many=True).data
+        )
+
+    serializer = ContratSerializer(data=request.data)
+
+    if serializer.is_valid():
+
+        with transaction.atomic():
+            contrat = serializer.save(
+                utilisateur=request.user
+            )
+
+        return Response(
+            ContratSerializer(contrat).data,
+            status=status.HTTP_201_CREATED
+        )
+
+    return Response(
+        serializer.errors,
+        status=status.HTTP_400_BAD_REQUEST
+    )
+
+
+@api_view(["GET", "PUT", "PATCH", "DELETE"])
+@permission_classes([IsAuthenticated])
+def detail_contrat(request, id_contrat):
+
+    contrat = get_object_or_404(
+        Contrat.objects.select_related(
+            "client",
+            "produit_detail",
+            "cdex",
+            "directeur",
+            "utilisateur"
+        ),
+        pk=id_contrat
+    )
+
+    if request.method == "GET":
+        return Response(
+            ContratSerializer(contrat).data
+        )
+
+    if request.method in ["PUT", "PATCH"]:
+
+        serializer = ContratSerializer(
+            contrat,
+            data=request.data,
+            partial=(request.method == "PATCH")
+        )
+
+        if serializer.is_valid():
+
+            with transaction.atomic():
+                contrat = serializer.save(
+                    utilisateur=contrat.utilisateur
+                )
+
+            return Response(
+                ContratSerializer(contrat).data
+            )
+
+        return Response(
+            serializer.errors,
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    if contrat.versements.exists() or contrat.livraisons.exists():
+        return erreur(
+            "Impossible de supprimer un contrat qui possède des versements ou des livraisons."
+        )
+
+    contrat.delete()
+
+    return Response(
+        {"message": "Contrat supprimé."}
+    )
+
+
+# ==========================================================
+# 10. VERSEMENTS
+# ==========================================================
+
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
+def versements(request):
+
+    if request.method == "GET":
+
+        donnees = Versement.objects.select_related(
+            "contrat",
+            "utilisateur"
+        ).all()
+
+        return Response(
+            VersementSerializer(donnees, many=True).data
+        )
+
+    serializer = VersementSerializer(
+        data=request.data
+    )
+
+    if serializer.is_valid():
+
+        with transaction.atomic():
+            versement = serializer.save(
+                utilisateur=request.user
+            )
+            versement.full_clean()
+            versement.save()
+
+        return Response(
+            VersementSerializer(versement).data,
+            status=status.HTTP_201_CREATED
+        )
+
+    return Response(
+        serializer.errors,
+        status=status.HTTP_400_BAD_REQUEST
+    )
+
+
+@api_view(["GET", "PATCH"])
+@permission_classes([IsAuthenticated])
+def detail_versement(request, id_versement):
+
+    versement = get_object_or_404(
+        Versement,
+        pk=id_versement
+    )
+
+    if request.method == "GET":
+        return Response(
+            VersementSerializer(versement).data
+        )
+
+    if versement.statut == Versement.Statut.ANNULE:
+        return erreur("Ce versement est déjà annulé.")
+
+    # Un versement validé ne doit pas être modifié.
+    # Il doit être annulé pour conserver son historique.
+    if request.data.get("statut") == Versement.Statut.ANNULE:
+
+        versement.statut = Versement.Statut.ANNULE
+        versement.save(update_fields=["statut"])
+
+        return Response(
+            VersementSerializer(versement).data
+        )
+
+    return erreur(
+        "Un versement validé ne peut pas être modifié. Vous pouvez l'annuler."
+    )
+
+
+# ==========================================================
+# 11. LIVRAISONS
+# ==========================================================
+
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
+def livraisons(request):
+
+    if request.method == "GET":
+
+        donnees = Livraison.objects.select_related(
+            "contrat",
+            "utilisateur"
+        ).all()
+
+        return Response(
+            LivraisonSerializer(donnees, many=True).data
+        )
+
+    serializer = LivraisonSerializer(
+        data=request.data
+    )
+
+    if not serializer.is_valid():
+        return Response(
+            serializer.errors,
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    with transaction.atomic():
+
+        contrat = get_object_or_404(
+            Contrat.objects.select_for_update(),
+            num_contrat=serializer.validated_data["contrat"].num_contrat
+        )
+
+        produit = Produit.objects.select_for_update().get(
+            pk=contrat.produit_detail.produit_id
+        )
+
+        quantite = serializer.validated_data["quantite_livree"]
+
+        deja_livre = contrat.livraisons.aggregate(
+            total=Sum("quantite_livree")
+        )["total"] or 0
+
+        if deja_livre + quantite > contrat.quantite:
+            return erreur(
+                "La quantité livrée dépasse la quantité prévue au contrat."
+            )
+
+        if produit.stock_disponible < quantite:
+            return erreur(
+                "Le stock disponible est insuffisant pour effectuer cette livraison."
+            )
+
+        livraison = serializer.save(
+            utilisateur=request.user
+        )
+
+        stock_initial = produit.stock_disponible
+        stock_final = stock_initial - quantite
+
+        mouvement = Stock(
+            type_mouvement=Stock.TypeMouvement.SORTIE,
+            quantite=quantite,
+            stock_initial=stock_initial,
+            stock_final=stock_final,
+            motif=f"Livraison du contrat {contrat.num_contrat}",
+            provenance=contrat.num_contrat,
+            produit=produit,
+            utilisateur=request.user
+        )
+
+        mouvement.full_clean()
+        mouvement.save()
+
+        produit.stock_disponible = stock_final
+        produit.save(update_fields=["stock_disponible"])
+
+    return Response(
+        LivraisonSerializer(livraison).data,
+        status=status.HTTP_201_CREATED
+    )
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def detail_livraison(request, id_livraison):
+
+    livraison = get_object_or_404(
+        Livraison.objects.select_related(
+            "contrat",
+            "utilisateur"
+        ),
+        pk=id_livraison
+    )
+
+    return Response(
+        LivraisonSerializer(livraison).data
+    )
+
+
+# ==========================================================
+# 12. STOCK
+# ==========================================================
+
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
+def mouvements_stock(request):
+
+    if request.method == "GET":
+
+        donnees = Stock.objects.select_related(
+            "produit",
+            "utilisateur"
+        ).all()
+
+        return Response(
+            StockSerializer(donnees, many=True).data
+        )
+
+    serializer = StockSerializer(data=request.data)
+
+    if not serializer.is_valid():
+        return Response(
+            serializer.errors,
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    with transaction.atomic():
+
+        produit_id = serializer.validated_data["produit"].pk
+
+        produit = get_object_or_404(
+            Produit.objects.select_for_update(),
+            pk=produit_id
+        )
+
+        quantite = serializer.validated_data["quantite"]
+        type_mouvement = serializer.validated_data["type_mouvement"]
+
+        stock_initial = produit.stock_disponible
+
+        if type_mouvement == Stock.TypeMouvement.ENTREE:
+            stock_final = stock_initial + quantite
+
+        elif type_mouvement == Stock.TypeMouvement.SORTIE:
+            stock_final = stock_initial - quantite
+
+            if stock_final < 0:
+                return erreur(
+                    "Le stock disponible est insuffisant."
+                )
+
+        else:
+            return erreur("Type de mouvement invalide.")
+
+        mouvement = serializer.save(
+            produit=produit,
+            utilisateur=request.user,
+            stock_initial=stock_initial,
+            stock_final=stock_final
+        )
+
+        mouvement.full_clean()
+        mouvement.save()
+
+        produit.stock_disponible = stock_final
+        produit.save(update_fields=["stock_disponible"])
+
+    return Response(
+        StockSerializer(mouvement).data,
+        status=status.HTTP_201_CREATED
+    )
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def detail_mouvement_stock(request, id_stock):
+
+    mouvement = get_object_or_404(
+        Stock.objects.select_related(
+            "produit",
+            "utilisateur"
+        ),
+        pk=id_stock
+    )
+
+    return Response(
+        StockSerializer(mouvement).data
+    )
+
+
+# ==========================================================
+# 13. TABLEAU DE BORD
+# ==========================================================
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def tableau_de_bord(request):
+
+    total_clients = Client.objects.count()
+    total_produits = Produit.objects.count()
+    total_contrats = Contrat.objects.count()
+    total_versements = Versement.objects.filter(
+        statut=Versement.Statut.VALIDE
+    ).aggregate(
+        total=Sum("montant_verse")
+    )["total"] or Decimal("0.00")
+
+    total_livraisons = Livraison.objects.aggregate(
+        total=Sum("quantite_livree")
+    )["total"] or 0
+
+    produits_stock_faible = Produit.objects.filter(
+        stock_disponible__lte=models.F("seuil_alerte")
+    ).count()
+
+    return Response({
+        "total_clients": total_clients,
+        "total_produits": total_produits,
+        "total_contrats": total_contrats,
+        "total_versements": total_versements,
+        "total_livraisons": total_livraisons,
+        "produits_stock_faible": produits_stock_faible,
+    })

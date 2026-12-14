@@ -151,7 +151,7 @@ CORS_ALLOW_HEADERS = (
     "x-api-key",
 )
 
-
+AUTH_USER_MODEL = "main.Utilisateur"
 
 
 MEDIA_URL = "/media/"

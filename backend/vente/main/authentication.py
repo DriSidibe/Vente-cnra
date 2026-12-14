@@ -1,9 +1,8 @@
-
 from rest_framework.authentication import BaseAuthentication
 from rest_framework.exceptions import AuthenticationFailed
 
 from main.helpers import isApiKeyExpired
-from main.models import UserProfile
+from main.models import ProfilUtilisateur
 
 
 class ApiKeyAuthentication(BaseAuthentication):
@@ -12,34 +11,38 @@ class ApiKeyAuthentication(BaseAuthentication):
 
         api_key = request.headers.get("X-API-Key")
 
-        # Aucune clé API : laisser les autres méthodes
-        # d'authentification éventuellement prendre le relais.
+        # Aucune clé API : laisser les autres authentifications agir.
         if not api_key:
             return None
 
         profil = (
-            UserProfile.objects
+            ProfilUtilisateur.objects
             .select_related("user")
             .filter(api_key=api_key)
             .first()
         )
 
+        # Clé inexistante.
         if profil is None:
             raise AuthenticationFailed(
                 "Clé API invalide."
             )
 
+        # Clé expirée.
         if isApiKeyExpired(profil):
             raise AuthenticationFailed(
-                "Votre session a expiré. Veuillez vous reconnecter."
+                "Votre clé API a expiré. Veuillez vous reconnecter."
             )
 
-        if not profil.user.is_active:
+        utilisateur = profil.user
+
+        # Vérifier que le compte est actif.
+        if not utilisateur.est_actif:
             raise AuthenticationFailed(
-                "Ce compte utilisateur est désactivé."
+                "Votre compte utilisateur est désactivé."
             )
 
-        return profil.user, profil
+        return utilisateur, profil
 
     def authenticate_header(self, request):
         return "X-API-Key"

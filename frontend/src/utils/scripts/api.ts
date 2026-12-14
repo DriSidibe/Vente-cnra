@@ -2,15 +2,23 @@
 const API_URL = "/vente";
 const COOKIE_CLE = "api_key";
 
+// ==========================================================
+// INTERFACE UTILISATEUR
+// ==========================================================
+
 export interface Utilisateur {
-    id: number;
-    username: string;
-    first_name: string;
-    last_name: string;
-    email: string;
-    is_active: boolean;
-    is_superuser: boolean;
+    idUtilisateur: number;
+    nom_utilisateur: string;
+    prenom: string;
+    nom: string;
+    courriel: string;
+    est_actif: boolean;
+    acces_administration: boolean;
 }
+
+// ==========================================================
+// INTERFACE SESSION
+// ==========================================================
 
 export interface Session {
     user: Utilisateur;
@@ -18,14 +26,23 @@ export interface Session {
     api_key_expiration_datetime: string;
 }
 
+// ==========================================================
+// ERREUR API
+// ==========================================================
+
 export class ApiError extends Error {
     status: number;
 
     constructor(message: string, status: number) {
         super(message);
+        this.name = "ApiError";
         this.status = status;
     }
 }
+
+// ==========================================================
+// GESTION DE LA CLE API
+// ==========================================================
 
 export function lireCle(): string {
     for (const cookie of document.cookie.split("; ")) {
@@ -39,33 +56,50 @@ export function lireCle(): string {
     return "";
 }
 
-export function enregistrerCle(cle: string, expiration: string) {
+export function enregistrerCle(
+    cle: string,
+    expiration: string
+): void {
     const expires = new Date(expiration).toUTCString();
 
     document.cookie =
         `${COOKIE_CLE}=${encodeURIComponent(cle)};expires=${expires};path=/;SameSite=Lax`;
 }
 
-export function supprimerCle() {
+export function supprimerCle(): void {
     document.cookie =
         `${COOKIE_CLE}=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/;SameSite=Lax`;
 }
 
+// ==========================================================
+// GESTION DE L'EXPIRATION DE SESSION
+// ==========================================================
+
 let surSessionExpiree = () => {};
 
-export function definirSurSessionExpiree(action: () => void) {
+export function definirSurSessionExpiree(
+    action: () => void
+): void {
     surSessionExpiree = action;
 }
+
+// ==========================================================
+// REQUETES API
+// ==========================================================
 
 async function requete<T>(
     chemin: string,
     options: RequestInit = {}
 ): Promise<T> {
+
     const cle = lireCle();
 
     const headers = new Headers(options.headers);
 
-    if (!(options.body instanceof FormData) && options.body !== undefined) {
+    if (
+        !(options.body instanceof FormData) &&
+        options.body !== undefined
+    ) {
         headers.set("Content-Type", "application/json");
     }
 
@@ -80,11 +114,16 @@ async function requete<T>(
             ...options,
             headers,
         });
+
     } catch {
-        throw new ApiError("Le serveur est injoignable.", 0);
+        throw new ApiError(
+            "Le serveur est injoignable.",
+            0
+        );
     }
 
     if (!reponse.ok) {
+
         const erreur = await reponse.json().catch(() => ({}));
 
         if (reponse.status === 401 && cle) {
@@ -92,7 +131,9 @@ async function requete<T>(
         }
 
         throw new ApiError(
-            erreur.error || erreur.detail || "Erreur API : " + reponse.status,
+            erreur.error ||
+            erreur.detail ||
+            "Erreur API : " + reponse.status,
             reponse.status
         );
     }
@@ -104,28 +145,68 @@ async function requete<T>(
     return reponse.json();
 }
 
-export function apiGet<T>(chemin: string) {
+// ==========================================================
+// GET
+// ==========================================================
+
+export function apiGet<T>(chemin: string): Promise<T> {
     return requete<T>(chemin);
 }
 
-export function apiPost<T>(chemin: string, donnees: object = {}) {
+// ==========================================================
+// POST
+// ==========================================================
+
+export function apiPost<T>(
+    chemin: string,
+    donnees: object = {}
+): Promise<T> {
+
     return requete<T>(chemin, {
         method: "POST",
         body: JSON.stringify(donnees),
     });
 }
 
-export function apiPostForm<T>(chemin: string, donnees: FormData) {
+// ==========================================================
+// CONNEXION
+// ==========================================================
+
+export function connexion(
+    nom_utilisateur: string,
+    password: string
+): Promise<Session> {
+
+    return apiPost<Session>("/connexion/", {
+        nom_utilisateur,
+        password,
+    });
+}
+
+// ==========================================================
+// POST FORMULAIRE
+// ==========================================================
+
+export function apiPostForm<T>(
+    chemin: string,
+    donnees: FormData
+): Promise<T> {
+
     return requete<T>(chemin, {
         method: "POST",
         body: donnees,
     });
 }
 
+// ==========================================================
+// PUT
+// ==========================================================
+
 export function apiPut<T>(
     chemin: string,
     donnees: object | FormData
-) {
+): Promise<T> {
+
     return requete<T>(chemin, {
         method: "PUT",
         body: donnees instanceof FormData
@@ -134,7 +215,14 @@ export function apiPut<T>(
     });
 }
 
-export function apiDelete<T>(chemin: string) {
+// ==========================================================
+// DELETE
+// ==========================================================
+
+export function apiDelete<T>(
+    chemin: string
+): Promise<T> {
+
     return requete<T>(chemin, {
         method: "DELETE",
     });
