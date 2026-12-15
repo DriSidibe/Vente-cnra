@@ -1,10 +1,12 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
-import { apiGet, apiPost } from '@/utils/scripts/api'
+import { apiGet, apiPost, type Utilisateur } from '@/utils/scripts/api'
 import { utilisateur } from '@/utils/scripts/auth'
 import { useRoute } from 'vue-router'
 import CustomSelect from '@/components/subcomponents/customSelect.vue'
+import Utilisateurs from './Utilisateurs.vue'
+
 
 /* =====================================================
    INTERFACES
@@ -12,7 +14,7 @@ import CustomSelect from '@/components/subcomponents/customSelect.vue'
 
 interface Client {
     id: number
-    codeclient: string
+    code_client: string
     nom_prenom: string
     contact: string
     region: string
@@ -20,27 +22,34 @@ interface Client {
 
 interface Produit {
     id: number
-    codeproduit: string
+    code_produit: string
     designationprod: string
     prix_unitaire_local: number
     prix_unitaire_externe: number
     stockdisponible: number
 }
 
-interface Personnel {
-    id: number
-    matriculeperso: string
-    nom_prenom: string
-    fonction: string
-    actif: boolean
+interface DetailProduit{
+    idDetailproduit: number
+    prix_unitaire_local: number
+    prix_unitaire_externe: number 
+}
+
+interface ProduitDetailProduit{
+    IdProduitDetailProduit: number
+    detail_produit: number | DetailProduit
+    produit: number | Produit
+    date_debut: string
+    date_fin: string
+    est_promotion: boolean
 }
 
 interface Contrat {
     id?: number
-    numcontrat: string
-    datecontrat: string
-    typevente: string
-    modepaiement: string
+    num_contrat: string
+    date_contrat: string
+    type_vente: string
+    mode_paiement: string
     client: number | Client
     produit: number | Produit
     quantite: number
@@ -52,8 +61,8 @@ interface Contrat {
     frais_timbre?: number
     date_rdv_livraison?: string
     observation?: string
-    cdex?: number | Personnel
-    directeur_station?: number | Personnel
+    cdex?: number | Utilisateur
+    directeur?: number | Utilisateur
     honore: boolean
     cumul_versement?: number
     reste_a_payer?: number
@@ -75,7 +84,7 @@ interface FormulaireContrat {
     date_rdv_livraison: string
     observation: string
     cdex: string
-    directeur_station: string
+    directeur: string
 }
 
 /* =====================================================
@@ -86,7 +95,7 @@ const route = useRoute()
 
 const clients = ref<Client[]>([])
 const produits = ref<Produit[]>([])
-const personnels = ref<Personnel[]>([])
+const produit_detail_produit = ref<ProduitDetailProduit[]>([])
 const contrats = ref<Contrat[]>([])
 
 const chargement = ref(false)
@@ -96,6 +105,8 @@ const erreur = ref('')
 const succes = ref('')
 
 const afficherFormulaire = ref(false)
+
+const utilisateurs = ref<Utilisateur[]>([])
 
 /* =====================================================
    RECHERCHE ET CALENDRIER
@@ -139,14 +150,14 @@ function creerFormulaireVide(): FormulaireContrat {
         modepaiement: 'ESPECES',
         client: '',
         produit: '',
-        quantite: 1,
+        quantite: 0,
         pourcentage_securite: 0,
         volant_securite: 0,
         frais_timbre: 0,
         date_rdv_livraison: '',
         observation: '',
         cdex: '',
-        directeur_station: ''
+        directeur: ''
     }
 }
 
@@ -212,20 +223,22 @@ async function chargerDonnees(): Promise<boolean> {
         const [
             reponseClients,
             reponseProduits,
-            reponsePersonnels,
+            reponseUtilisateurs,
+            reponseProduitDetailProduit,
             reponseContrats
         ] = await Promise.all([
-            apiGet<unknown>('/clients/'),
-            apiGet<unknown>('/produits/'),
-            apiGet<unknown>('/personnels/'),
-            apiGet<unknown>('/contrats/')
+            apiGet<unknown>('/client/0/'),
+            apiGet<unknown>('/produit/0/'),
+            apiGet<unknown>('/utilisateurs/'),
+            apiGet<unknown>('/produit_detail_produit/0/'),
+            apiGet<unknown>('/contrats/0/')
         ])
 
         clients.value = extraireListe<Client>(reponseClients)
         produits.value = extraireListe<Produit>(reponseProduits)
+        utilisateurs.value = extraireListe<Utilisateur>(reponseUtilisateurs)
 
-        personnels.value = extraireListe<Personnel>(reponsePersonnels)
-            .filter(personnel => personnel.actif)
+        produit_detail_produit.value = extraireListe<ProduitDetailProduit>(reponseProduitDetailProduit)
 
         contrats.value = extraireListe<Contrat>(reponseContrats)
 
@@ -251,25 +264,25 @@ async function chargerDonnees(): Promise<boolean> {
 
 const clientSelectionne = computed(() =>
     clients.value.find(
-        client => client.codeclient === formulaire.value.client
+        client => client.code_client === formulaire.value.client
     ) ?? null
 )
 
 const produitSelectionne = computed(() =>
     produits.value.find(
-        produit => produit.codeproduit === formulaire.value.produit
+        produit => produit.code_produit === formulaire.value.produit
     ) ?? null
 )
 
 const cdexSelectionne = computed(() =>
-    personnels.value.find(
-        personnel => personnel.id === Number(formulaire.value.cdex)
+    utilisateurs.value.find(
+        utilisateur => utilisateur.idUtilisateur === Number(formulaire.value.cdex)
     ) ?? null
 )
 
 const directeurSelectionne = computed(() =>
-    personnels.value.find(
-        personnel => personnel.id === Number(formulaire.value.directeur_station)
+    utilisateurs.value.find(
+        utilisateur => utilisateur.idUtilisateur === Number(formulaire.value.directeur)
     ) ?? null
 )
 
@@ -290,7 +303,7 @@ const montantHT = computed(() =>
 )
 
 const montantVolantSecurite = computed(() =>
-    Number(formulaire.value.pourcentage_securite || 0) * 2
+    Number(formulaire.value.pourcentage_securite || 0) *  Number(formulaire.value.quantite)/100
 )
 
 const montantRemise = computed(() =>
@@ -374,20 +387,21 @@ watch(
 ===================================================== */
 
 function chargerClientTransmis() {
-    const codeClient = route.query.client
+    const code_Client = route.query.client
 
-    if (!codeClient || Array.isArray(codeClient)) return
+    if (!code_Client || Array.isArray(code_Client)) return
 
     const clientTrouve = clients.value.find(
-        client => client.codeclient === String(codeClient)
+        client => client.code_client === String(code_Client)
     )
+
 
     if (!clientTrouve) {
         erreur.value = 'Impossible de retrouver le client sélectionné.'
         return
     }
 
-    formulaire.value.client = clientTrouve.codeclient
+    formulaire.value.client = clientTrouve.code_client
     afficherFormulaire.value = true
 
     succes.value = `Client ${clientTrouve.nom_prenom} sélectionné.`
@@ -485,14 +499,14 @@ const contratsFiltres = computed(() => {
         .filter(contrat => {
             const correspondRecherche =
                 !terme ||
-                normaliserTexte(contrat.numcontrat).includes(terme)
+                normaliserTexte(contrat.num_contrat).includes(terme)
 
             return correspondRecherche &&
-                correspondPeriode(contrat.datecontrat)
+                correspondPeriode(contrat.date_contrat)
         })
         .sort((a, b) =>
-            new Date(b.datecontrat).getTime() -
-            new Date(a.datecontrat).getTime()
+            new Date(b.date_contrat).getTime() -
+            new Date(a.date_contrat).getTime()
         )
 })
 
@@ -705,7 +719,7 @@ async function enregistrerContrat() {
         observation: formulaire.value.observation,
 
         cdex: Number(formulaire.value.cdex),
-        directeur_station: Number(formulaire.value.directeur_station)
+        directeur_station: Number(formulaire.value.directeur)
     }
 
     enregistrement.value = true
@@ -954,21 +968,21 @@ onMounted(async () => {
                         <tbody>
                             <tr
                                 v-for="contrat in contratsFiltres"
-                                :key="contrat.id ?? contrat.numcontrat"
+                                :key="contrat.id ?? contrat.num_contrat"
                             >
                                 <td>
                                     <strong class="numero-contrat">
-                                        {{ contrat.numcontrat }}
+                                        {{ contrat.num_contrat }}
                                     </strong>
                                 </td>
 
-                                <td>{{ dateLisible(contrat.datecontrat) }}</td>
+                                <td>{{ dateLisible(contrat.date_contrat) }}</td>
 
                                 <td>{{ nomClientContrat(contrat) }}</td>
 
                                 <td>{{ nomProduitContrat(contrat) }}</td>
 
-                                <td>{{ contrat.typevente }}</td>
+                                <td>{{ contrat.type_vente }}</td>
 
                                 <td>{{ contrat.quantite }}</td>
 
@@ -1081,10 +1095,10 @@ onMounted(async () => {
                         <CustomSelect
                             v-model="formulaire.client"
                             :options="clients"
-                            value-key="codeclient"
-                            :display-keys="['codeclient', 'nom_prenom']"
+                            value-key="code_client"
+                            :display-keys="['code_client', 'nom_prenom']"
                             :search-keys="[
-                                'codeclient',
+                                'code_client',
                                 'nom_prenom',
                                 'contact',
                                 'region'
@@ -1142,10 +1156,10 @@ onMounted(async () => {
                         <CustomSelect
                             v-model="formulaire.produit"
                             :options="produits"
-                            value-key="codeproduit"
-                            :display-keys="['codeproduit', 'designationprod']"
+                            value-key="code_produit"
+                            :display-keys="['code_produit', 'designationprod']"
                             :search-keys="[
-                                'codeproduit',
+                                'code_produit',
                                 'designationprod',
                                 'stockdisponible',
                                 'prix_unitaire_local',
@@ -1408,11 +1422,11 @@ onMounted(async () => {
                             <option value="">Sélectionner le CDEX</option>
 
                             <option
-                                v-for="personnel in personnels"
-                                :key="personnel.id"
-                                :value="String(personnel.id)"
+                                v-for="utilisateur in Utilisateurs"
+                                :key="utilisateur.id"
+                                :value="String(utilisateur.idUtilisateur)"
                             >
-                                {{ personnel.nom_prenom }}
+                                {{ utilisateur.nom_prenom }}
                             </option>
                         </select>
                     </div>
@@ -1420,7 +1434,7 @@ onMounted(async () => {
                     <div class="champ">
                         <label>Directeur de station <span>*</span></label>
                         <select
-                            v-model="formulaire.directeur_station"
+                            v-model="formulaire.directeur"
                             required
                         >
                             <option value="">
@@ -1428,11 +1442,11 @@ onMounted(async () => {
                             </option>
 
                             <option
-                                v-for="personnel in personnels"
-                                :key="personnel.id"
-                                :value="String(personnel.id)"
+                                v-for="utilisateur in Utilisateurs"
+                                :key="utilisateur.id"
+                                :value="String(utilisateur.idUtilisateur)"
                             >
-                                {{ personnel.nom_prenom }}
+                                {{ utilisateur.nom_prenom }}
                             </option>
                         </select>
                     </div>

@@ -218,9 +218,9 @@ def users(request):
 # 3. UTILISATEURS
 # ==========================================================
 
-@api_view(["GET", "POST"])
+@api_view(["GET", "POST", "POST"])
 @permission_classes([IsAuthenticated])
-def utilisateurs(request):
+def utilisateur(request):
 
     if request.method == "GET":
         donnees = Utilisateur.objects.all()
@@ -251,7 +251,7 @@ def utilisateurs(request):
     )
 
 
-@api_view(["GET", "PUT", "PATCH", "DELETE"])
+@api_view(["GET", "POST", "PUT", "PATCH", "DELETE"])
 @permission_classes([IsAuthenticated])
 def detail_utilisateur(request, id_utilisateur):
 
@@ -320,7 +320,7 @@ def profils_utilisateurs(request):
     )
 
 
-@api_view(["GET", "PUT", "PATCH"])
+@api_view(["GET", "POST", "PUT", "PATCH"])
 @permission_classes([IsAuthenticated])
 def mon_profil(request):
 
@@ -355,48 +355,42 @@ def mon_profil(request):
 # 5. CLIENTS
 # ==========================================================
 
-@api_view(["GET", "POST"])
+@api_view(["GET", "POST", "PUT", "PATCH", "DELETE"])
 @permission_classes([IsAuthenticated])
-def clients(request):
+def client(request, id_client):
+    client = None
+
+    if id_client != 0:
+        client = Client.objects.get(pk=id_client)
+    else:
+        client = Client.objects.select_related(
+                        "utilisateur"
+                    ).all()
+
 
     if request.method == "GET":
-        donnees = Client.objects.select_related(
-            "utilisateur"
-        ).all()
-
+    
         return Response(
-            ClientSerializer(donnees, many=True).data
-        )
+                ClientSerializer(client, many=True).data
+            )
 
-    serializer = ClientSerializer(data=request.data)
-
-    if serializer.is_valid():
-        client = serializer.save(
-            utilisateur=request.user
-        )
-
+    if request.method == "POST":
+        serializer = ClientSerializer(data=request.data)
+        
+        if serializer.is_valid():
+            client = serializer.save(
+                    utilisateur=request.user
+                )
+        
+            return Response(
+                    ClientSerializer(client).data,
+                    status=status.HTTP_201_CREATED
+                )
+            
         return Response(
-            ClientSerializer(client).data,
-            status=status.HTTP_201_CREATED
-        )
-
-    return Response(
-        serializer.errors,
-        status=status.HTTP_400_BAD_REQUEST
-    )
-
-
-@api_view(["GET", "PUT", "PATCH", "DELETE"])
-@permission_classes([IsAuthenticated])
-def detail_client(request, id_client):
-
-    client = get_object_or_404(
-        Client,
-        pk=id_client
-    )
-
-    if request.method == "GET":
-        return Response(ClientSerializer(client).data)
+                serializer.errors,
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
     if request.method in ["PUT", "PATCH"]:
 
@@ -416,74 +410,69 @@ def detail_client(request, id_client):
             status=status.HTTP_400_BAD_REQUEST
         )
 
-    client.delete()
+    if request.method == "DELETE":
+        client.delete()
 
-    return Response(
-        {"message": "Client supprimé."},
-        status=status.HTTP_200_OK
-    )
+        return Response(
+            {"message": "Client supprimé."},
+            status=status.HTTP_200_OK
+        )
+        
+
+
+    
 
 
 # ==========================================================
 # 6. CATEGORIES DE PRODUITS
 # ==========================================================
 
-@api_view(["GET", "POST"])
+@api_view(["GET", "POST", "PUT", "PATCH", "DELETE"])
 @permission_classes([IsAuthenticated])
-def categories_produits(request):
+def categorie_produit(request, id_categorie_produit):
+    categorie_produit = None
+
+    if id_categorie_produit != 0:
+        categorie_produit = CategorieProduit.objects.get(pk=id_categorie_produit)
 
     if request.method == "GET":
-        donnees = CategorieProduit.objects.all()
-
+        donnees = CategorieProduit.objects.select_related(
+                "utilisateur"
+            ).all()
+    
         return Response(
-            CategorieProduitSerializer(
-                donnees,
-                many=True
-            ).data
-        )
+                CategorieProduitSerializer(donnees, many=True).data
+            )
 
-    serializer = CategorieProduitSerializer(
-        data=request.data
-    )
-
-    if serializer.is_valid():
-        categorie = serializer.save()
-
+    if request.method == "POST":
+        serializer = CategorieProduitSerializer(data=request.data)
+        
+        if serializer.is_valid():
+            categorie_produit = serializer.save(
+                    utilisateur=request.user
+                )
+        
+            return Response(
+                    CategorieProduitSerializer(categorie_produit).data,
+                    status=status.HTTP_201_CREATED
+                )
+            
         return Response(
-            CategorieProduitSerializer(categorie).data,
-            status=status.HTTP_201_CREATED
-        )
-
-    return Response(
-        serializer.errors,
-        status=status.HTTP_400_BAD_REQUEST
-    )
-
-
-@api_view(["GET", "PUT", "PATCH", "DELETE"])
-@permission_classes([IsAuthenticated])
-def detail_categorie_produit(request, id_categorie):
-
-    categorie = get_object_or_404(
-        CategorieProduit,
-        pk=id_categorie
-    )
-
-    if request.method == "GET":
-        return Response(
-            CategorieProduitSerializer(categorie).data
-        )
+                serializer.errors,
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
     if request.method in ["PUT", "PATCH"]:
 
         serializer = CategorieProduitSerializer(
-            categorie,
+            CategorieProduit,
             data=request.data,
             partial=(request.method == "PATCH")
         )
 
         if serializer.is_valid():
-            serializer.save()
+            serializer.save(utilisateur=categorie_produit.utilisateur)
+
             return Response(serializer.data)
 
         return Response(
@@ -491,75 +480,63 @@ def detail_categorie_produit(request, id_categorie):
             status=status.HTTP_400_BAD_REQUEST
         )
 
-    categorie.delete()
+    if request.method == "DELETE":
+        categorie_produit.delete()
 
-    return Response(
-        {"message": "Catégorie supprimée."}
-    )
-
+        return Response(
+            {"message": "Categorie Produit supprimé."},
+            status=status.HTTP_200_OK
+        )
 
 # ==========================================================
 # 7. PRODUITS
 # ==========================================================
 
-@api_view(["GET", "POST"])
+@api_view(["GET", "POST", "PUT", "PATCH", "DELETE"])
 @permission_classes([IsAuthenticated])
-def produits(request):
+def produit(request, id_produit):
+    produit = None
+
+    if id_produit != 0:
+        produit = Produit.objects.get(pk=id_produit)
 
     if request.method == "GET":
         donnees = Produit.objects.select_related(
-            "categorie",
-            "utilisateur"
-        )
-
+                "utilisateur"
+            ).all()
+    
         return Response(
-            ProduitSerializer(donnees, many=True).data
-        )
+                ProduitSerializer(donnees, many=True).data
+            )
 
-    serializer = ProduitSerializer(data=request.data)
-
-    if serializer.is_valid():
-        produit = serializer.save(
-            utilisateur=request.user
-        )
-
+    if request.method == "POST":
+        serializer = ProduitSerializer(data=request.data)
+        
+        if serializer.is_valid():
+            produit = serializer.save(
+                    utilisateur=request.user
+                )
+        
+            return Response(
+                    ProduitSerializer(produit).data,
+                    status=status.HTTP_201_CREATED
+                )
+            
         return Response(
-            ProduitSerializer(produit).data,
-            status=status.HTTP_201_CREATED
-        )
-
-    return Response(
-        serializer.errors,
-        status=status.HTTP_400_BAD_REQUEST
-    )
-
-
-@api_view(["GET", "PUT", "PATCH", "DELETE"])
-@permission_classes([IsAuthenticated])
-def detail_produit(request, id_produit):
-
-    produit = get_object_or_404(
-        Produit,
-        pk=id_produit
-    )
-
-    if request.method == "GET":
-        return Response(
-            ProduitSerializer(produit).data
-        )
+                serializer.errors,
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
     if request.method in ["PUT", "PATCH"]:
 
         serializer = ProduitSerializer(
-            produit,
+            Produit,
             data=request.data,
             partial=(request.method == "PATCH")
         )
 
         if serializer.is_valid():
-            serializer.save(
-                utilisateur=produit.utilisateur
-            )
+            serializer.save(utilisateur=produit.utilisateur)
 
             return Response(serializer.data)
 
@@ -568,264 +545,299 @@ def detail_produit(request, id_produit):
             status=status.HTTP_400_BAD_REQUEST
         )
 
-    produit.delete()
+    if request.method == "DELETE":
+        produit.delete()
 
-    return Response(
-        {"message": "Produit supprimé."}
-    )
+        return Response(
+            {"message": "Produit supprimé."},
+            status=status.HTTP_200_OK
+        )
 
 
 # ==========================================================
 # 8. DETAILS ET TARIFS DES PRODUITS
 # ==========================================================
-
-@api_view(["GET", "POST"])
+@api_view(["GET", "POST", "PUT", "PATCH", "DELETE"])
 @permission_classes([IsAuthenticated])
-def details_produits(request):
+def detail_produit(request, id_detail_produit):
+    detail_produit = None
+
+    if id_detail_produit != 0:
+        detail_produit = DetailProduit.objects.get(pk=id_detail_produit)
 
     if request.method == "GET":
-        donnees = DetailProduit.objects.all()
-
+        donnees = DetailProduit.objects.select_related(
+                "utilisateur"
+            ).all()
+    
         return Response(
-            DetailProduitSerializer(
-                donnees,
-                many=True
-            ).data
-        )
-
-    serializer = DetailProduitSerializer(
-        data=request.data
-    )
-
-    if serializer.is_valid():
-        detail = serializer.save()
-
-        return Response(
-            DetailProduitSerializer(detail).data,
-            status=status.HTTP_201_CREATED
-        )
-
-    return Response(
-        serializer.errors,
-        status=status.HTTP_400_BAD_REQUEST
-    )
-
-
-@api_view(["GET", "POST"])
-@permission_classes([IsAuthenticated])
-def tarifs_produits(request):
-
-    if request.method == "GET":
-        donnees = ProduitDetailProduit.objects.select_related(
-            "produit",
-            "detail_produit"
-        )
-
-        return Response(
-            ProduitDetailProduitSerializer(
-                donnees,
-                many=True
-            ).data
-        )
-
-    serializer = ProduitDetailProduitSerializer(
-        data=request.data
-    )
-
-    if serializer.is_valid():
-        tarif = serializer.save()
-
-        return Response(
-            ProduitDetailProduitSerializer(tarif).data,
-            status=status.HTTP_201_CREATED
-        )
-
-    return Response(
-        serializer.errors,
-        status=status.HTTP_400_BAD_REQUEST
-    )
-
-
-# ==========================================================
-# 9. CONTRATS
-# ==========================================================
-
-@api_view(["GET", "POST"])
-@permission_classes([IsAuthenticated])
-def contrats(request):
-
-    if request.method == "GET":
-        donnees = Contrat.objects.select_related(
-            "client",
-            "produit_detail",
-            "cdex",
-            "directeur",
-            "utilisateur"
-        ).all()
-
-        return Response(
-            ContratSerializer(donnees, many=True).data
-        )
-
-    serializer = ContratSerializer(data=request.data)
-
-    if serializer.is_valid():
-
-        with transaction.atomic():
-            contrat = serializer.save(
-                utilisateur=request.user
+                DetailProduitSerializer(donnees, many=True).data
             )
 
+    if request.method == "POST":
+        serializer = DetailProduitSerializer(data=request.data)
+        
+        if serializer.is_valid():
+            detail_produit = serializer.save(
+                    utilisateur=request.user
+                )
+        
+            return Response(
+                    DetailProduitSerializer(DetailProduit).data,
+                    status=status.HTTP_201_CREATED
+                )
+            
         return Response(
-            ContratSerializer(contrat).data,
-            status=status.HTTP_201_CREATED
-        )
-
-    return Response(
-        serializer.errors,
-        status=status.HTTP_400_BAD_REQUEST
-    )
-
-
-@api_view(["GET", "PUT", "PATCH", "DELETE"])
-@permission_classes([IsAuthenticated])
-def detail_contrat(request, id_contrat):
-
-    contrat = get_object_or_404(
-        Contrat.objects.select_related(
-            "client",
-            "produit_detail",
-            "cdex",
-            "directeur",
-            "utilisateur"
-        ),
-        pk=id_contrat
-    )
-
-    if request.method == "GET":
-        return Response(
-            ContratSerializer(contrat).data
-        )
+                serializer.errors,
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
     if request.method in ["PUT", "PATCH"]:
 
-        serializer = ContratSerializer(
-            contrat,
+        serializer = DetailProduitSerializer(
+            DetailProduit,
             data=request.data,
             partial=(request.method == "PATCH")
         )
 
         if serializer.is_valid():
+            serializer.save(utilisateur=detail_produit.utilisateur)
 
-            with transaction.atomic():
-                contrat = serializer.save(
-                    utilisateur=contrat.utilisateur
-                )
-
-            return Response(
-                ContratSerializer(contrat).data
-            )
+            return Response(serializer.data)
 
         return Response(
             serializer.errors,
             status=status.HTTP_400_BAD_REQUEST
         )
 
-    if contrat.versements.exists() or contrat.livraisons.exists():
-        return erreur(
-            "Impossible de supprimer un contrat qui possède des versements ou des livraisons."
+    if request.method == "DELETE":
+        detail_produit.delete()
+
+        return Response(
+            {"message": "DetailProduit supprimé."},
+            status=status.HTTP_200_OK
         )
 
-    contrat.delete()
+# ==========================================================
+# 9. ProduitDetailProduit
+# ==========================================================
 
-    return Response(
-        {"message": "Contrat supprimé."}
-    )
+
+@api_view(["GET", "POST", "PUT", "PATCH", "DELETE"])
+@permission_classes([IsAuthenticated])
+def produit_detail_produit(request, id_produit_detail_produit):
+    produit_detail_produit = None
+
+    if id_produit_detail_produit != 0:
+         produit_detail_produit = ProduitDetailProduit.objects.get(pk=id_produit_detail_produit)
+
+    if request.method == "GET":
+        donnees = ProduitDetailProduit.objects.all()
+    
+        return Response(
+                ProduitDetailProduitSerializer(donnees, many=True).data
+            )
+
+    if request.method == "POST":
+        serializer = ProduitDetailProduitSerializer(data=request.data)
+        
+        if serializer.is_valid():
+            produit_detail_produit = serializer.save(
+                    utilisateur=request.user
+                )
+        
+            return Response(
+                    ProduitDetailProduitSerializer(produit_detail_produit).data,
+                    status=status.HTTP_201_CREATED
+                )
+            
+        return Response(
+                serializer.errors,
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+    if request.method in ["PUT", "PATCH"]:
+
+        serializer = ProduitDetailProduitSerializer(
+            ProduitDetailProduit,
+            data=request.data,
+            partial=(request.method == "PATCH")
+        )
+
+        if serializer.is_valid():
+            serializer.save(utilisateur=produit_detail_produit.utilisateur)
+
+            return Response(serializer.data)
+
+        return Response(
+            serializer.errors,
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    if request.method == "DELETE":
+        produit_detail_produit.delete()
+
+        return Response(
+            {"message": "Produit Detail_Produit supprimé."},
+            status=status.HTTP_200_OK
+        )
+
+# ==========================================================
+# 9. CONTRATS
+# ==========================================================
+
+@api_view(["GET", "POST", "PUT", "PATCH", "DELETE"])
+@permission_classes([IsAuthenticated])
+def contrats(request, id_contrat):
+    contrat = None
+
+    if id_contrat != 0:
+        contrat = Contrat.objects.get(pk=id_contrat)
+
+    if request.method == "GET":
+        donnees = Contrat.objects.select_related(
+                "utilisateur"
+            ).all()
+    
+        return Response(
+                ContratSerializer(donnees, many=True).data
+            )
+
+    if request.method == "POST":
+        serializer = ContratSerializer(data=request.data)
+        
+        if serializer.is_valid():
+            contrat = serializer.save(
+                    utilisateur=request.user
+                )
+        
+            return Response(
+                    ContratSerializer(Contrat).data,
+                    status=status.HTTP_201_CREATED
+                )
+            
+        return Response(
+                serializer.errors,
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+    if request.method in ["PUT", "PATCH"]:
+
+        serializer = ContratSerializer(
+            Contrat,
+            data=request.data,
+            partial=(request.method == "PATCH")
+        )
+
+        if serializer.is_valid():
+            serializer.save(utilisateur=Contrat.utilisateur)
+
+            return Response(serializer.data)
+
+        return Response(
+            serializer.errors,
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    if request.method == "DELETE":
+        if contrat.versements.exists() or contrat.livraisons.exists():
+            return erreur(
+                    "Impossible de supprimer un contrat qui possède des versements ou des livraisons."
+                )
+        contrat.Etat = Contrat.Statut.ANNULE
+        contrat.save()
+
+        return Response(
+            {"message": "Contrat supprimé."},
+            status=status.HTTP_200_OK
+        )
 
 
 # ==========================================================
 # 10. VERSEMENTS
 # ==========================================================
 
-@api_view(["GET", "POST"])
+@api_view(["GET", "POST", "PUT", "PATCH", "DELETE"])
 @permission_classes([IsAuthenticated])
-def versements(request):
+def versement(request, id_versement):
+    versement = None
+
+    if id_versement != 0:
+        versement = versement.objects.get(pk=id_versement)
 
     if request.method == "GET":
-
         donnees = Versement.objects.select_related(
-            "contrat",
-            "utilisateur"
-        ).all()
-
+                "utilisateur"
+            ).all()
+    
         return Response(
-            VersementSerializer(donnees, many=True).data
-        )
-
-    serializer = VersementSerializer(
-        data=request.data
-    )
-
-    if serializer.is_valid():
-
-        with transaction.atomic():
-            versement = serializer.save(
-                utilisateur=request.user
+                VersementSerializer(donnees, many=True).data
             )
-            versement.full_clean()
-            versement.save()
 
+    if request.method == "POST":
+        serializer = VersementSerializer(data=request.data)
+        
+        if serializer.is_valid():
+            versement = serializer.save(
+                    utilisateur=request.user
+                )
+        
+            return Response(
+                    VersementSerializer(Versement).data,
+                    status=status.HTTP_201_CREATED
+                )
+            
         return Response(
-            VersementSerializer(versement).data,
-            status=status.HTTP_201_CREATED
+                serializer.errors,
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+    if request.method in ["PUT", "PATCH"]:
+
+        serializer = VersementSerializer(
+            Versement,
+            data=request.data,
+            partial=(request.method == "PATCH")
         )
 
-    return Response(
-        serializer.errors,
-        status=status.HTTP_400_BAD_REQUEST
-    )
+        if serializer.is_valid():
+            if request.data.get("statut") == Versement.Statut.ANNULE:
+            
+                versement.statut = Versement.Statut.ANNULE
+                versement.save(update_fields=["statut"])
+            
+                return Response(
+                        VersementSerializer(versement).data
+                    )
+            
+            return erreur(
+                    "Un versement validé ne peut pas être modifié. Vous pouvez l'annuler."
+                )
+            
 
-
-@api_view(["GET", "PATCH"])
-@permission_classes([IsAuthenticated])
-def detail_versement(request, id_versement):
-
-    versement = get_object_or_404(
-        Versement,
-        pk=id_versement
-    )
-
-    if request.method == "GET":
         return Response(
-            VersementSerializer(versement).data
+            serializer.errors,
+            status=status.HTTP_400_BAD_REQUEST
         )
 
-    if versement.statut == Versement.Statut.ANNULE:
-        return erreur("Ce versement est déjà annulé.")
-
-    # Un versement validé ne doit pas être modifié.
-    # Il doit être annulé pour conserver son historique.
-    if request.data.get("statut") == Versement.Statut.ANNULE:
-
+    if request.method == "DELETE":
         versement.statut = Versement.Statut.ANNULE
-        versement.save(update_fields=["statut"])
+        versement.save()
 
         return Response(
-            VersementSerializer(versement).data
+            {"message": "Versement supprimé."},
+            status=status.HTTP_200_OK
         )
 
-    return erreur(
-        "Un versement validé ne peut pas être modifié. Vous pouvez l'annuler."
-    )
 
 
 # ==========================================================
 # 11. LIVRAISONS
 # ==========================================================
 
-@api_view(["GET", "POST"])
+@api_view(["GET", "POST", "POST"])
 @permission_classes([IsAuthenticated])
-def livraisons(request):
+def livraison(request):
 
     if request.method == "GET":
 
@@ -905,30 +917,14 @@ def livraisons(request):
     )
 
 
-@api_view(["GET"])
-@permission_classes([IsAuthenticated])
-def detail_livraison(request, id_livraison):
-
-    livraison = get_object_or_404(
-        Livraison.objects.select_related(
-            "contrat",
-            "utilisateur"
-        ),
-        pk=id_livraison
-    )
-
-    return Response(
-        LivraisonSerializer(livraison).data
-    )
-
 
 # ==========================================================
 # 12. STOCK
 # ==========================================================
 
-@api_view(["GET", "POST"])
+@api_view(["GET", "POST", "POST"])
 @permission_classes([IsAuthenticated])
-def mouvements_stock(request):
+def stock(request):
 
     if request.method == "GET":
 
@@ -996,23 +992,6 @@ def mouvements_stock(request):
     )
 
 
-@api_view(["GET"])
-@permission_classes([IsAuthenticated])
-def detail_mouvement_stock(request, id_stock):
-
-    mouvement = get_object_or_404(
-        Stock.objects.select_related(
-            "produit",
-            "utilisateur"
-        ),
-        pk=id_stock
-    )
-
-    return Response(
-        StockSerializer(mouvement).data
-    )
-
-
 # ==========================================================
 # 13. TABLEAU DE BORD
 # ==========================================================
@@ -1046,3 +1025,4 @@ def tableau_de_bord(request):
         "total_livraisons": total_livraisons,
         "produits_stock_faible": produits_stock_faible,
     })
+

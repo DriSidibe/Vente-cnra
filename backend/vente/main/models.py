@@ -460,6 +460,9 @@ class ProduitDetailProduit(models.Model):
 # ==========================================================
 
 class Contrat(models.Model):
+    class Etat(models.TextChoices):
+        ANNULE = "ANNULE", "Annule"
+        ACTIF = "ACTIF", "Actif"
 
     class TypeVente(models.TextChoices):
         LOCAL = "LOCAL", "Local"
@@ -573,6 +576,11 @@ class Contrat(models.Model):
         on_delete=models.PROTECT,
         related_name="contrats_crees",
         db_column="idUtilisateur"
+    )
+
+    est_annuler = models.CharField(
+        max_length=20,
+        choices=Etat.choices
     )
 
     @property

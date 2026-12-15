@@ -20,12 +20,7 @@ interface Client {
   numero_cni: string | null
   adresse: string | null
   date_creation: string
-  utilisateur?: number | {
-    idUtilisateur: number
-    nom_utilisateur: string
-    prenom: string
-    nom: string
-  }
+  utilisateur?: number
 }
 
 interface ClientFormulaire {
@@ -152,7 +147,7 @@ async function chargerClients() {
   messageErreur.value = ''
 
   try {
-    const resultat = await apiGet<Client[]>('/clients/')
+    const resultat = await apiGet<Client[]>('/client/0/')
 
     clients.value = Array.isArray(resultat) ? resultat : []
   } catch (erreur: any) {
@@ -293,13 +288,14 @@ async function enregistrerClient() {
     region: formulaire.value.region.trim(),
     numero_cni: formulaire.value.numero_cni.trim() || null,
     adresse: formulaire.value.adresse.trim() || null,
-    date_creation: formulaire.value.date_creation
+    date_creation: formulaire.value.date_creation,
+    utilisateur: utilisateur.value?.idUtilisateur
   }
 
   try {
     if (modeModification.value && clientSelectionne.value !== null) {
       await apiPut(
-        `/modifier_client/${clientSelectionne.value}/`,
+        `/client/${clientSelectionne.value}/`,
         donnees
       )
 
@@ -309,7 +305,7 @@ async function enregistrerClient() {
       donnees.code_client = genererCodeClient()
 
       const clientCree = await apiPost<Client>(
-        '/clients/',
+        '/client/0/',
         donnees
       )
 
@@ -358,7 +354,7 @@ async function supprimerClient(client: Client) {
   messageSucces.value = ''
 
   try {
-    await apiDelete(`/supprimer_client/${client.idClient}/`)
+    await apiDelete(`/client/${client.idClient}/`)
 
     messageSucces.value = 'Client supprimé avec succès.'
 
@@ -630,7 +626,7 @@ onUnmounted(() => {
           <div class="grille-champs">
             <div class="champ">
               <label for="contact">
-                Contact <span class="obligatoire">*</span>
+                Contact <span class="facultatif">(De preference WhatsApp)</span><span class="obligatoire">*</span>
               </label>
 
               <input

@@ -96,9 +96,6 @@ class ClientSerializer(serializers.ModelSerializer):
         model = Client
         fields = "__all__"
 
-        read_only_fields = (
-            "code_client",
-        )
 
 
 # ==========================================================

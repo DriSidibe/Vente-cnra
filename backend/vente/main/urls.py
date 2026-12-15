@@ -31,7 +31,7 @@ urlpatterns = [
 
     path(
         "utilisateurs/",
-        views.utilisateurs,
+        views.utilisateur,
         name="utilisateurs"
     ),
 
@@ -57,132 +57,66 @@ urlpatterns = [
         name="mon_profil"
     ),
 
-    # ======================================================
-    # 5. CLIENTS
-    # ======================================================
 
     path(
-        "clients/",
-        views.clients,
+        "client/<int:id_client>/",
+        views.client,
         name="clients"
     ),
 
     path(
-        "clients/<int:id_client>/",
-        views.detail_client,
-        name="detail_client"
-    ),
-
-    # ======================================================
-    # 6. CATEGORIES DE PRODUITS
-    # ======================================================
-
-    path(
-        "categories-produits/",
-        views.categories_produits,
-        name="categories_produits"
+        "categorie_produit/<int:id_categorie_produit>/",
+        views.categorie_produit,
+        name="categorie_produit"
     ),
 
     path(
-        "categories-produits/<int:id_categorie>/",
-        views.detail_categorie_produit,
-        name="detail_categorie_produit"
-    ),
-
-    # ======================================================
-    # 7. PRODUITS
-    # ======================================================
-
-    path(
-        "produits/",
-        views.produits,
-        name="produits"
+        "produit/<int:id_produit>/",
+        views.produit,
+        name="produit"
     ),
 
     path(
-        "produits/<int:id_produit>/",
+        "detail_produit/<int:id_detail_produit>/",
         views.detail_produit,
         name="detail_produit"
     ),
 
-    # ======================================================
-    # 8. DETAILS ET TARIFS DES PRODUITS
-    # ======================================================
-
     path(
-        "details-produits/",
-        views.details_produits,
-        name="details_produits"
+        "produit_detail_produit/<int:id_produit_detail_produit>/",
+        views.produit_detail_produit,
+        name="produit_detail_produit"
     ),
 
     path(
-        "tarifs-produits/",
-        views.tarifs_produits,
-        name="tarifs_produits"
-    ),
-
-    # ======================================================
-    # 9. CONTRATS
-    # ======================================================
-
-    path(
-        "contrats/",
+        "contrats/<int:id_contrat>/",
         views.contrats,
         name="contrats"
     ),
 
     path(
-        "contrats/<int:id_contrat>/",
-        views.detail_contrat,
-        name="detail_contrat"
+        "versement/<int:id_versement>/",
+        views.versement,
+        name="versement"
     ),
 
-    # ======================================================
-    # 10. VERSEMENTS
-    # ======================================================
 
     path(
-        "versements/",
-        views.versements,
-        name="versements"
-    ),
-
-    path(
-        "versements/<int:id_versement>/",
-        views.detail_versement,
-        name="detail_versement"
-    ),
-
-    # ======================================================
-    # 11. LIVRAISONS
-    # ======================================================
-
-    path(
-        "livraisons/",
-        views.livraisons,
-        name="livraisons"
-    ),
-
-    path(
-        "livraisons/<int:id_livraison>/",
-        views.detail_livraison,
-        name="detail_livraison"
-    ),
-
-    # ======================================================
-    # 12. STOCK
-    # ======================================================
-
-    path(
-        "stock/",
-        views.mouvements_stock,
-        name="mouvements_stock"
+        "livraison/<int:id_livraison>/",
+        views.livraison,            name="livraison"
     ),
 
     path(
         "stock/<int:id_stock>/",
-        views.detail_mouvement_stock,
-        name="detail_mouvement_stock"
+        views.stock,            
+        name="stock"
     ),
+
+    path(
+        "tableau_de_bord/",
+        views.tableau_de_bord,            
+        name="tableau_de_bord"
+    ),
+        
 
 ]
