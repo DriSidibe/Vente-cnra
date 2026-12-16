@@ -39,9 +39,9 @@ interface FormulaireProduit {
 }
 
 
-interface ProduitDetailProduit {
+interface DetailProduit {
     idDetailProduit: number
-    idProduit: number
+    id_Produit: number
     date_debut: string
     date_fin: string | null
     prix_unitaire_externe: number
@@ -80,15 +80,18 @@ const formulaire = ref<FormulaireProduit>({
     actif: true
 })
 
-const detailFormulaire = ref<ProduitDetailProduit>({
+const detailFormulaire = ref<DetailProduit>({
     idDetailProduit: 0,
-    idProduit: 0,
-    date_debut: '',
+    id_Produit: 0,
+    date_debut: '0001-01-01',
     date_fin: null,
     prix_unitaire_externe: 0,
     prix_unitaire_local: 0,
     est_promotion: false
 })
+
+const listeDetail = ref<DetailProduit[]>([])
+
 
 /* =====================================================
    UTILISATEUR CONNECTÉ
@@ -234,6 +237,8 @@ async function chargerProduits(): Promise<void> {
 
         produits.value = extraireListe<Produit>(reponse)
 
+        
+
     } catch (e: any) {
         console.error('Erreur chargement produits :', e)
         erreur.value = e?.message ?? 'Impossible de charger les produits.'
@@ -282,8 +287,8 @@ function reinitialiserFormulaire(): void {
 
     detailFormulaire.value = {
         idDetailProduit: 0,
-        idProduit: 0,
-        date_debut: '',
+        id_Produit: 0,
+        date_debut: '0001-01-01',
         date_fin: null,
         prix_unitaire_externe: 0,
         prix_unitaire_local: 0,
@@ -311,12 +316,30 @@ function nouveauProduit(): void {
    MODIFICATION D'UN PRODUIT
 ===================================================== */
 
-function modifierProduit(produit: Produit): void {
+async function modifierProduit(produit: Produit): Promise<void> {
     erreur.value = ''
     succes.value = ''
 
     modeModification.value = true
     produitEnModification.value = produit.Id_Produit
+
+    const _reponse = await apiGet<any>(`/detail_produit/${produitEnModification.value}/p/`)
+
+    listeDetail.value = extraireListe<DetailProduit>(_reponse)
+    const detail = listeDetail.value.at(-1)
+    
+
+    detailFormulaire.value = {
+        idDetailProduit: detail?.idDetailProduit ?? 0,
+        id_Produit: detail?.id_Produit ?? produit.Id_Produit,
+        date_debut: detail?.date_debut ?? '0001-01-01',
+        date_fin: detail?.date_fin ?? null,
+        prix_unitaire_externe: detail?.prix_unitaire_externe ?? 0,
+        prix_unitaire_local: detail?.prix_unitaire_local ?? 0,
+        est_promotion: detail?.est_promotion ?? false
+    }
+
+      
 
     formulaire.value = {
         categorie: String(
@@ -410,6 +433,15 @@ async function enregistrerProduit(): Promise<void> {
         actif: formulaire.value.actif
     }
 
+    const donnees_detail_produit = {
+        id_Produit: formulaire.value.code_produit,
+        date_debut: detailFormulaire.value.date_debut,
+        date_fin: detailFormulaire.value.date_fin,
+        prix_unitaire_externe: detailFormulaire.value.prix_unitaire_externe,
+        prix_unitaire_local: detailFormulaire.value.prix_unitaire_local,
+        est_promotion: detailFormulaire.value.est_promotion
+    }
+
     enregistrement.value = true
 
     try {
@@ -419,6 +451,11 @@ async function enregistrerProduit(): Promise<void> {
                 donnees
             )
 
+            await apiPut<any>(
+                `/detail_produit/0/a`,
+                donnees_detail_produit
+            )
+
             succes.value = 'Produit modifié avec succès.'
 
         } else {
@@ -426,6 +463,11 @@ async function enregistrerProduit(): Promise<void> {
                 '/produit/0/',
                 donnees
             )
+            await apiPost<any>(
+                `/detail_produit/0/a/`,
+                donnees_detail_produit
+            )
+
 
             succes.value = 'Produit enregistré avec succès.'
         }
@@ -875,8 +917,8 @@ onMounted(async () => {
 
                         <input
                             v-model="detailFormulaire.prix_unitaire_local"
-                            type="text"
-                            readonly
+                            type="number"
+                            
                         >
                     </div>
 
@@ -885,8 +927,8 @@ onMounted(async () => {
 
                         <input
                             v-model="detailFormulaire.prix_unitaire_externe"
-                            type="text"
-                            readonly
+                            type="number"
+                            
                         >
                     </div>
                 </div>

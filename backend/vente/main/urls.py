@@ -77,17 +77,12 @@ urlpatterns = [
     ),
 
     path(
-        "detail_produit/<int:id_detail_produit>/",
+        "detail_produit/<int:id_detail_produit>/<str:p>/",
         views.detail_produit,
         name="detail_produit"
     ),
 
-    path(
-        "produit_detail_produit/<int:id_produit_detail_produit>/",
-        views.produit_detail_produit,
-        name="produit_detail_produit"
-    ),
-
+    
     path(
         "contrats/<int:id_contrat>/",
         views.contrats,

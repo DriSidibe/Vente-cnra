@@ -9,7 +9,6 @@ from main.models import (
     CategorieProduit,
     Produit,
     DetailProduit,
-    ProduitDetailProduit,
     Contrat,
     Versement,
     Livraison,
@@ -196,21 +195,6 @@ class DetailProduitAdmin(admin.ModelAdmin):
     ordering = ("idDetailproduit",)
 
 
-@admin.register(ProduitDetailProduit)
-class ProduitDetailProduitAdmin(admin.ModelAdmin):
-
-    list_display = (
-        "IdProduitDetailProduit",
-        "produit",
-        "detail_produit",
-        "date_debut",
-        "date_fin",
-        "est_promotion",
-    )
-
-    list_filter = ("est_promotion",)
-
-
 @admin.register(Contrat)
 class ContratAdmin(admin.ModelAdmin):
 
@@ -218,7 +202,7 @@ class ContratAdmin(admin.ModelAdmin):
         "idContrat",
         "num_contrat",
         "client",
-        "produit_detail",
+        "detail_produit",
         "type_vente",
         "quantite",
         "montant_total",

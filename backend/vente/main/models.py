@@ -365,6 +365,13 @@ class DetailProduit(models.Model):
 
     idDetailproduit = models.AutoField(primary_key=True)
 
+    id_Produit = models.ForeignKey(
+                Produit,
+                on_delete=models.PROTECT,
+                related_name="tarifs",
+                db_column="idProduit"
+            )
+
     prix_unitaire_local = models.DecimalField(
         max_digits=14,
         decimal_places=2,
@@ -377,6 +384,15 @@ class DetailProduit(models.Model):
         validators=[MinValueValidator(Decimal("0.00"))]
     )
 
+    date_debut = models.DateField()
+        
+    date_fin = models.DateField(
+                null=True,
+                blank=True
+            )
+        
+    est_promotion = models.BooleanField(default=False)
+
     def __str__(self):
         return (
             f"Tarifs local : {self.prix_unitaire_local} | "
@@ -387,6 +403,7 @@ class DetailProduit(models.Model):
         db_table = "DETAIL_PRODUIT"
         verbose_name = "Détail produit"
         verbose_name_plural = "Détails produits"
+        ordering = ["-date_debut"]
         constraints = [
             models.CheckConstraint(
                 condition=Q(prix_unitaire_local__gte=0),
@@ -397,62 +414,9 @@ class DetailProduit(models.Model):
                 name="detail_prix_externe_positif"
             ),
         ]
-
-
-# ==========================================================
-# 8. PRODUIT DETAIL PRODUIT
-# ==========================================================
-
-class ProduitDetailProduit(models.Model):
-
-    IdProduitDetailProduit = models.AutoField(primary_key=True)
-
-    detail_produit = models.ForeignKey(
-        DetailProduit,
-        on_delete=models.PROTECT,
-        related_name="produits_associes",
-        db_column="idDetailproduit"
-    )
-
-    produit = models.ForeignKey(
-        Produit,
-        on_delete=models.PROTECT,
-        related_name="tarifs",
-        db_column="idProduit"
-    )
-
-    date_debut = models.DateField()
-
-    date_fin = models.DateField(
-        null=True,
-        blank=True
-    )
-
-    est_promotion = models.BooleanField(default=False)
-
-    def clean(self):
-        super().clean()
-
-        if (
-            self.date_fin
-            and self.date_debut
-            and self.date_fin < self.date_debut
-        ):
-            raise ValidationError({
-                "date_fin": (
-                    "La date de fin doit être supérieure "
-                    "ou égale à la date de début."
-                )
-            })
-
-    def __str__(self):
-        return f"{self.produit.designation} - {self.date_debut}"
-
-    class Meta:
-        db_table = "PRODUIT_DETAILPRODUIT"
-        verbose_name = "Tarif du produit"
-        verbose_name_plural = "Tarifs des produits"
-        ordering = ["-date_debut"]
+    
+        def __str__(self):
+            return f"{self.produit.designation} - {self.date_debut}"
 
 
 # ==========================================================
@@ -482,11 +446,11 @@ class Contrat(models.Model):
 
     idContrat = models.AutoField(primary_key=True)
 
-    produit_detail = models.ForeignKey(
-        ProduitDetailProduit,
+    detail_produit = models.ForeignKey(
+        DetailProduit,
         on_delete=models.PROTECT,
         related_name="contrats",
-        db_column="IdProduitDetailProduit"
+        db_column="IdDetailProduit"
     )
 
     num_contrat = models.CharField(

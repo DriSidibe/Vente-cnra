@@ -10,7 +10,6 @@ from main.models import (
     CategorieProduit,
     Produit,
     DetailProduit,
-    ProduitDetailProduit,
     Contrat,
     Versement,
     Livraison,
@@ -140,15 +139,6 @@ class DetailProduitSerializer(serializers.ModelSerializer):
         fields = "__all__"
 
 
-# ==========================================================
-# 7. ASSOCIATION PRODUIT / DETAIL PRODUIT
-# ==========================================================
-
-class ProduitDetailProduitSerializer(serializers.ModelSerializer):
-
-    class Meta:
-        model = ProduitDetailProduit
-        fields = "__all__"
 
 
 # ==========================================================

@@ -29,21 +29,17 @@ interface Produit {
 
 interface DetailProduit {
     idDetailproduit: number
+    produit: number | Produit
     prix_unitaire_local: number
     prix_unitaire_externe: number
-}
-
-interface ProduitDetailProduit {
-    IdProduitDetailProduit: number
-    detail_produit: number | DetailProduit
-    produit: number | Produit
     date_debut: string
-    date_fin: string
+    date_fin: string | null
     est_promotion: boolean
 }
 
+
 interface OptionProduitDetail {
-    IdProduitDetailProduit: number
+    idDetailproduit: number
     code_produit: string
     designationprod: string
     stockdisponible: number
@@ -61,7 +57,7 @@ interface Contrat {
     type_vente: string
     mode_paiement: string
     client: number | Client
-    produit_detail: number | ProduitDetailProduit
+    detail_produit: number | DetailProduit
     quantite: number
     prix_unitaire: number
     pourcentage_securite: number
@@ -102,7 +98,7 @@ const route = useRoute()
 
 const clients = ref<Client[]>([])
 const produits = ref<Produit[]>([])
-const produit_detail_produit = ref<ProduitDetailProduit[]>([])
+const detail_produits = ref<DetailProduit[]>([])
 const contrats = ref<Contrat[]>([])
 const utilisateurs = ref<Utilisateur[]>([])
 
@@ -293,7 +289,7 @@ async function chargerDonnees(): Promise<boolean> {
             apiGet<unknown>('/client/0/'),
             apiGet<unknown>('/produit/0/'),
             apiGet<unknown>('/utilisateurs/'),
-            apiGet<unknown>('/produit_detail_produit/0/'),
+            apiGet<unknown>('/detail_produit/0/'),
             apiGet<unknown>('/contrats/0/')
         ])
 
@@ -305,8 +301,8 @@ async function chargerDonnees(): Promise<boolean> {
             reponseUtilisateurs
         )
 
-        produit_detail_produit.value =
-            extraireListe<ProduitDetailProduit>(
+        detail_produits.value =
+            extraireListe<DetailProduit>(
                 reponseProduitDetail
             )
 
@@ -349,7 +345,7 @@ const clientSelectionne = computed(() =>
 
 const optionsProduitDetail = computed<OptionProduitDetail[]>(() => {
 
-    return produit_detail_produit.value.map(item => {
+    return detail_produits.value.map(item => {
 
         const produit = typeof item.produit === 'object'
             ? item.produit
@@ -357,12 +353,10 @@ const optionsProduitDetail = computed<OptionProduitDetail[]>(() => {
                 p => Number(p.Id_Produit ?? p.id) === Number(item.produit)
             )
 
-        const detail = typeof item.detail_produit === 'object'
-            ? item.detail_produit
-            : null
+       
 
         return {
-            IdProduitDetailProduit: item.IdProduitDetailProduit,
+            IdProduit: item.idDetailproduit,
 
             code_produit: produit?.code_produit ?? '',
 
@@ -373,11 +367,11 @@ const optionsProduitDetail = computed<OptionProduitDetail[]>(() => {
             ),
 
             prix_unitaire_local: Number(
-                detail?.prix_unitaire_local ?? 0
+                item.prix_unitaire_local ?? 0
             ),
 
             prix_unitaire_externe: Number(
-                detail?.prix_unitaire_externe ?? 0
+                item.prix_unitaire_externe ?? 0
             ),
 
             est_promotion: item.est_promotion,
@@ -393,7 +387,7 @@ const produitDetailSelectionne = computed(() => {
 
     return optionsProduitDetail.value.find(
         item =>
-            item.IdProduitDetailProduit ===
+            item.idDetailproduit ===
             Number(formulaire.value.produit_detail)
     ) ?? null
 
@@ -817,20 +811,20 @@ function nomClientContrat(contrat: Contrat): string {
 
 function nomProduitContrat(contrat: Contrat): string {
 
-    if (typeof contrat.produit_detail === 'object' &&
-        contrat.produit_detail !== null) {
+    if (typeof contrat.detail_produit === 'object' &&
+        contrat.detail_produit !== null) {
 
-        const detail = contrat.produit_detail
+        const detail = contrat.detail_produit
 
         if (typeof detail.produit === 'object') {
             return detail.produit.designationprod
         }
     }
 
-    const detail = produit_detail_produit.value.find(
+    const detail = detail_produits.value.find(
         item =>
-            item.IdProduitDetailProduit ===
-            Number(contrat.produit_detail)
+            item.idDetailproduit ===
+            Number(contrat.detail_produit)
     )
 
     if (detail) {
@@ -1001,7 +995,7 @@ async function enregistrerContrat() {
         mode_paiement: formulaire.value.mode_paiement,
 
         produit_detail:
-            produitDetailSelectionne.value.IdProduitDetailProduit,
+            produitDetailSelectionne.value.idDetailproduit,
 
         client: idClient(clientSelectionne.value),
 
@@ -1561,7 +1555,7 @@ onMounted(async () => {
                         <CustomSelect
                             v-model="formulaire.produit_detail"
                             :options="optionsProduitDetail"
-                            value-key="IdProduitDetailProduit"
+                            value-key="idDetailproduit"
                             :display-keys="[
                                 'code_produit',
                                 'designationprod'

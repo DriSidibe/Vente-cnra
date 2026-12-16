@@ -25,7 +25,6 @@ from main.models import (
     CategorieProduit,
     Produit,
     DetailProduit,
-    ProduitDetailProduit,
     Contrat,
     Versement,
     Livraison,
@@ -45,7 +44,6 @@ from main.serializers.commercial_serializer import (
     CategorieProduitSerializer,
     ProduitSerializer,
     DetailProduitSerializer,
-    ProduitDetailProduitSerializer,
     ContratSerializer,
     VersementSerializer,
     LivraisonSerializer,
@@ -519,7 +517,7 @@ def produit(request, id_produit):
                     ProduitSerializer(produit).data,
                     status=status.HTTP_201_CREATED
                 )
-            
+        print(serializer.errors)    
         return Response(
                 serializer.errors,
                 status=status.HTTP_400_BAD_REQUEST
@@ -544,6 +542,9 @@ def produit(request, id_produit):
         )
 
     if request.method == "DELETE":
+        for dp in  DetailProduit.objects.all():
+            dp.delete()
+
         produit.delete()
 
         return Response(
@@ -557,40 +558,50 @@ def produit(request, id_produit):
 # ==========================================================
 @api_view(["GET", "POST", "PUT", "PATCH", "DELETE"])
 @permission_classes([IsAuthenticated])
-def detail_produit(request, id_detail_produit):
+def detail_produit(request, id_detail_produit,p):
     detail_produit = None
 
     if id_detail_produit != 0:
+        if p=='p':
+            detail_produit = DetailProduit.objects.get(id_Produit=id_detail_produit)
+            return Response(
+                            DetailProduitSerializer([detail_produit], many=True).data
+                        )
         detail_produit = DetailProduit.objects.get(pk=id_detail_produit)
 
     if request.method == "GET":
-        donnees = DetailProduit.objects.select_related(
-                "utilisateur"
-            ).all()
+        donnees = DetailProduit.objects.all()
     
         return Response(
                 DetailProduitSerializer(donnees, many=True).data
             )
 
     if request.method == "POST":
+
+        request.data["id_Produit"]= Produit.objects.get(code_produit= request.data.get("id_Produit")).Id_Produit
+
+        print(request.data)
         serializer = DetailProduitSerializer(data=request.data)
         
         if serializer.is_valid():
-            detail_produit = serializer.save(
-                    utilisateur=request.user
-                )
+            detail_produit = serializer.save()
         
             return Response(
                     DetailProduitSerializer(detail_produit).data,
                     status=status.HTTP_201_CREATED
                 )
-            
+
+        print(serializer.errors)    
         return Response(
                 serializer.errors,
                 status=status.HTTP_400_BAD_REQUEST
             )
+    
 
     if request.method in ["PUT", "PATCH"]:
+
+        request.data["id_Produit"]= Produit.objects.get(code_produit= request.data.get("id_Produit")).Id_Produit
+
 
         serializer = DetailProduitSerializer(
             detail_produit,
@@ -599,10 +610,11 @@ def detail_produit(request, id_detail_produit):
         )
 
         if serializer.is_valid():
-            serializer.save(utilisateur=detail_produit.utilisateur)
-
+           
+            serializer.save()
             return Response(serializer.data)
 
+        print("ERREUR MODIFICATION DETAIL PRODUIT :", serializer.errors)
         return Response(
             serializer.errors,
             status=status.HTTP_400_BAD_REQUEST
@@ -616,69 +628,8 @@ def detail_produit(request, id_detail_produit):
             status=status.HTTP_200_OK
         )
 
-# ==========================================================
-# 9. ProduitDetailProduit
-# ==========================================================
 
 
-@api_view(["GET", "POST", "PUT", "PATCH", "DELETE"])
-@permission_classes([IsAuthenticated])
-def produit_detail_produit(request, id_produit_detail_produit):
-    produit_detail_produit = None
-
-    if id_produit_detail_produit != 0:
-         produit_detail_produit = ProduitDetailProduit.objects.get(pk=id_produit_detail_produit)
-
-    if request.method == "GET":
-        donnees = ProduitDetailProduit.objects.all()
-    
-        return Response(
-                ProduitDetailProduitSerializer(donnees, many=True).data
-            )
-
-    if request.method == "POST":
-        serializer = ProduitDetailProduitSerializer(data=request.data)
-        
-        if serializer.is_valid():
-            produit_detail_produit = serializer.save(
-                    utilisateur=request.user
-                )
-        
-            return Response(
-                    ProduitDetailProduitSerializer(produit_detail_produit).data,
-                    status=status.HTTP_201_CREATED
-                )
-            
-        return Response(
-                serializer.errors,
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-    if request.method in ["PUT", "PATCH"]:
-
-        serializer = ProduitDetailProduitSerializer(
-            produit_detail_produit,
-            data=request.data,
-            partial=(request.method == "PATCH")
-        )
-
-        if serializer.is_valid():
-            serializer.save(utilisateur=produit_detail_produit.utilisateur)
-
-            return Response(serializer.data)
-
-        return Response(
-            serializer.errors,
-            status=status.HTTP_400_BAD_REQUEST
-        )
-
-    if request.method == "DELETE":
-        produit_detail_produit.delete()
-
-        return Response(
-            {"message": "Produit Detail_Produit supprimé."},
-            status=status.HTTP_200_OK
-        )
 
 # ==========================================================
 # 9. CONTRATS
