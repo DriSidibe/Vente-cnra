@@ -82,9 +82,7 @@ const liens = [
         route: 'livraisons',
         icone: '🚚',
         texte: 'Livraisons',
-        enfants: [
-            { route: 'bon-de-livraison', texte: 'Bon de livraison' }
-        ]
+       
     },
     {
         route: 'rapports',
@@ -98,7 +96,6 @@ const liens = [
         enfants: [
             { route: 'produits', texte: 'Produits' },
             { route: 'utilisateurs', texte: 'Utilisateurs' },
-            { route: 'personnels', texte: 'Personnels' }
         ]
     }
 ]

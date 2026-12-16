@@ -436,9 +436,7 @@ def categorie_produit(request, id_categorie_produit):
         categorie_produit = CategorieProduit.objects.get(pk=id_categorie_produit)
 
     if request.method == "GET":
-        donnees = CategorieProduit.objects.select_related(
-                "utilisateur"
-            ).all()
+        donnees = CategorieProduit.objects.all()
     
         return Response(
                 CategorieProduitSerializer(donnees, many=True).data
@@ -465,7 +463,7 @@ def categorie_produit(request, id_categorie_produit):
     if request.method in ["PUT", "PATCH"]:
 
         serializer = CategorieProduitSerializer(
-            CategorieProduit,
+            categorie_produit,
             data=request.data,
             partial=(request.method == "PATCH")
         )
@@ -530,7 +528,7 @@ def produit(request, id_produit):
     if request.method in ["PUT", "PATCH"]:
 
         serializer = ProduitSerializer(
-            Produit,
+            produit,
             data=request.data,
             partial=(request.method == "PATCH")
         )
@@ -583,7 +581,7 @@ def detail_produit(request, id_detail_produit):
                 )
         
             return Response(
-                    DetailProduitSerializer(DetailProduit).data,
+                    DetailProduitSerializer(detail_produit).data,
                     status=status.HTTP_201_CREATED
                 )
             
@@ -595,7 +593,7 @@ def detail_produit(request, id_detail_produit):
     if request.method in ["PUT", "PATCH"]:
 
         serializer = DetailProduitSerializer(
-            DetailProduit,
+            detail_produit,
             data=request.data,
             partial=(request.method == "PATCH")
         )
@@ -659,7 +657,7 @@ def produit_detail_produit(request, id_produit_detail_produit):
     if request.method in ["PUT", "PATCH"]:
 
         serializer = ProduitDetailProduitSerializer(
-            ProduitDetailProduit,
+            produit_detail_produit,
             data=request.data,
             partial=(request.method == "PATCH")
         )
@@ -712,7 +710,7 @@ def contrats(request, id_contrat):
                 )
         
             return Response(
-                    ContratSerializer(Contrat).data,
+                    ContratSerializer(contrat).data,
                     status=status.HTTP_201_CREATED
                 )
             
@@ -724,7 +722,7 @@ def contrats(request, id_contrat):
     if request.method in ["PUT", "PATCH"]:
 
         serializer = ContratSerializer(
-            Contrat,
+            contrat,
             data=request.data,
             partial=(request.method == "PATCH")
         )

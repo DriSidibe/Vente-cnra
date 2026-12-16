@@ -1,1420 +1,1700 @@
 
-<template>
-  <main class="produit-page">
-
-    <!-- EN-TÊTE -->
-    <header class="page-header">
-      <div>
-        <h1>Gestion des produits</h1>
-        <p>Gérez votre catalogue et suivez votre stock.</p>
-      </div>
-
-      <button class="btn-primary" @click="ouvrirAjout">
-        <span>＋</span> Ajouter un produit
-      </button>
-    </header>
-
-    <!-- STATISTIQUES -->
-    <section class="stats-grid">
-      <article class="stat-card">
-        <div class="stat-icon blue">▣</div>
-        <div>
-          <p>Total produits</p>
-          <h2>{{ produits.length }}</h2>
-        </div>
-      </article>
-
-      <article class="stat-card">
-        <div class="stat-icon green">✓</div>
-        <div>
-          <p>Produits actifs</p>
-          <h2>{{ produits.filter(p => p.actif).length }}</h2>
-        </div>
-      </article>
-
-      <article class="stat-card">
-        <div class="stat-icon orange">!</div>
-        <div>
-          <p>Stock faible</p>
-          <h2>{{ produits.filter(p => p.quantite <= p.seuil_alerte).length }}</h2>
-        </div>
-      </article>
-
-      <article class="stat-card">
-        <div class="stat-icon purple">▤</div>
-        <div>
-          <p>Quantité en stock</p>
-          <h2>{{ totalStock }}</h2>
-        </div>
-      </article>
-    </section>
-
-    <!-- BARRE DE RECHERCHE -->
-    <section class="products-container">
-
-      <div class="toolbar">
-        <div class="search-box">
-          <span>⌕</span>
-          <input
-            v-model="recherche"
-            type="search"
-            placeholder="Rechercher un produit..."
-          />
-        </div>
-
-        <select v-model="categorieFiltre" class="filter-select">
-          <option value="">Toutes les catégories</option>
-          <option
-            v-for="categorie in categories"
-            :key="categorie"
-            :value="categorie"
-          >
-            {{ categorie }}
-          </option>
-        </select>
-
-        <button class="btn-refresh" @click="chargerProduits">
-          ↻ Actualiser
-        </button>
-      </div>
-
-      <!-- MESSAGE -->
-      <div v-if="erreur" class="message error-message">
-        {{ erreur }}
-      </div>
-
-      <div v-if="succes" class="message success-message">
-        {{ succes }}
-      </div>
-
-      <!-- CHARGEMENT -->
-      <div v-if="chargement" class="loading">
-        Chargement des produits...
-      </div>
-
-      <!-- TABLEAU DESKTOP / TABLETTE -->
-      <div v-else-if="produitsFiltres.length" class="table-wrapper">
-        <table class="products-table">
-          <thead>
-            <tr>
-              <th>Produit</th>
-              <th>Référence</th>
-              <th>Catégorie</th>
-              <th>Prix vente</th>
-              <th>Quantité</th>
-              <th>Statut</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-
-          <tbody>
-            <tr v-for="produit in produitsFiltres" :key="produit.id">
-              <td>
-                <div class="product-info">
-                  <img
-                    v-if="produit.image"
-                    :src="imageUrl(produit.image)"
-                    alt="Produit"
-                    class="product-image"
-                  />
-                  <div v-else class="no-image">IMG</div>
-
-                  <div>
-                    <strong>{{ produit.nom }}</strong>
-                    <small>{{ produit.description || 'Aucune description' }}</small>
-                  </div>
-                </div>
-              </td>
-
-              <td>{{ produit.reference }}</td>
-              <td>{{ produit.categorie }}</td>
-              <td class="price">
-                {{ formaterPrix(produit.prix_vente) }}
-              </td>
-
-              <td>
-                <span
-                  class="stock-badge"
-                  :class="produit.quantite <= produit.seuil_alerte ? 'low-stock' : 'good-stock'"
-                >
-                  {{ produit.quantite }}
-                </span>
-              </td>
-
-              <td>
-                <span
-                  class="status-badge"
-                  :class="produit.actif ? 'active' : 'inactive'"
-                >
-                  {{ produit.actif ? 'Actif' : 'Inactif' }}
-                </span>
-              </td>
-
-              <td>
-                <div class="actions">
-                  <button
-                    class="action-btn edit"
-                    title="Modifier"
-                    @click="ouvrirModification(produit)"
-                  >
-                    ✎
-                  </button>
-
-                  <button
-                    class="action-btn delete"
-                    title="Supprimer"
-                    @click="supprimerProduit(produit)"
-                  >
-                    🗑
-                  </button>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <!-- CARTES MOBILE -->
-      <div v-if="!chargement && produitsFiltres.length" class="mobile-products">
-        <article
-          v-for="produit in produitsFiltres"
-          :key="produit.id"
-          class="mobile-product-card"
-        >
-          <div class="mobile-card-header">
-            <img
-              v-if="produit.image"
-              :src="imageUrl(produit.image)"
-              alt="Produit"
-            />
-            <div v-else class="no-image mobile-no-image">IMG</div>
-
-            <div class="mobile-product-title">
-              <h3>{{ produit.nom }}</h3>
-              <small>{{ produit.reference }}</small>
-              <span
-                class="status-badge"
-                :class="produit.actif ? 'active' : 'inactive'"
-              >
-                {{ produit.actif ? 'Actif' : 'Inactif' }}
-              </span>
-            </div>
-          </div>
-
-          <div class="mobile-product-details">
-            <div>
-              <span>Catégorie</span>
-              <strong>{{ produit.categorie }}</strong>
-            </div>
-
-            <div>
-              <span>Prix de vente</span>
-              <strong class="price">{{ formaterPrix(produit.prix_vente) }}</strong>
-            </div>
-
-            <div>
-              <span>Stock</span>
-              <strong
-                :class="produit.quantite <= produit.seuil_alerte ? 'text-danger' : ''"
-              >
-                {{ produit.quantite }}
-              </strong>
-            </div>
-          </div>
-
-          <div class="mobile-card-actions">
-            <button
-              class="btn-edit"
-              @click="ouvrirModification(produit)"
-            >
-              ✎ Modifier
-            </button>
-
-            <button
-              class="btn-delete"
-              @click="supprimerProduit(produit)"
-            >
-              🗑 Supprimer
-            </button>
-          </div>
-        </article>
-      </div>
-
-      <!-- AUCUN PRODUIT -->
-      <div
-        v-if="!chargement && produitsFiltres.length === 0"
-        class="empty-state"
-      >
-        <div class="empty-icon">▣</div>
-        <h3>Aucun produit trouvé</h3>
-        <p>Essayez une autre recherche ou ajoutez un nouveau produit.</p>
-      </div>
-
-    </section>
-
-    <!-- MODAL AJOUT / MODIFICATION -->
-    <div
-      v-if="modalOuverte"
-      class="modal-overlay"
-      @click.self="fermerModal"
-    >
-      <section class="product-modal">
-
-        <header class="modal-header">
-          <div>
-            <h2>{{ modeEdition ? 'Modifier le produit' : 'Ajouter un produit' }}</h2>
-            <p>Renseignez les informations du produit.</p>
-          </div>
-
-          <button class="close-btn" @click="fermerModal">×</button>
-        </header>
-
-        <form @submit.prevent="enregistrerProduit">
-
-          <div class="form-grid">
-
-            <div class="form-group full">
-              <label>Nom du produit *</label>
-              <input
-                v-model="form.nom"
-                type="text"
-                required
-                placeholder="Nom du produit"
-              />
-            </div>
-
-
-
-            <div class="form-group">
-              <label>Catégorie *</label>
-              <input
-                v-model="form.categorie"
-                type="text"
-                required
-                placeholder="Ex : Informatique"
-              />
-            </div>
-
-            <div class="form-group full">
-              <label>Description</label>
-              <textarea
-                v-model="form.description"
-                rows="3"
-                placeholder="Description du produit"
-              ></textarea>
-            </div>
-
-            <div class="form-group">
-              <label>Prix d'achat *</label>
-              <input
-                v-model.number="form.prix_achat"
-                type="number"
-                min="0"
-                step="0.01"
-                required
-              />
-            </div>
-
-            <div class="form-group">
-              <label>Prix de vente *</label>
-              <input
-                v-model.number="form.prix_vente"
-                type="number"
-                min="0"
-                step="0.01"
-                required
-              />
-            </div>
-
-            <div class="form-group">
-              <label>Quantité *</label>
-              <input
-                v-model.number="form.quantite"
-                type="number"
-                min="0"
-                required
-              />
-            </div>
-
-            <div class="form-group">
-              <label>Seuil d'alerte *</label>
-              <input
-                v-model.number="form.seuil_alerte"
-                type="number"
-                min="0"
-                required
-              />
-            </div>
-
-            <div class="form-group full">
-              <label>Image du produit</label>
-              <input
-                type="file"
-                accept="image/*"
-                @change="selectionnerImage"
-              />
-
-              <div v-if="imageApercu" class="image-preview">
-                <img :src="imageApercu" alt="Aperçu du produit" />
-                <button type="button" @click="retirerImage">
-                  Retirer l'image
-                </button>
-              </div>
-            </div>
-
-            <div class="form-group full checkbox-group">
-              <label>
-                <input v-model="form.actif" type="checkbox" />
-                Produit actif
-              </label>
-            </div>
-
-          </div>
-
-          <div class="modal-actions">
-            <button
-              type="button"
-              class="btn-cancel"
-              @click="fermerModal"
-            >
-              Annuler
-            </button>
-
-            <button
-              type="submit"
-              class="btn-primary"
-              :disabled="enregistrement"
-            >
-              {{ enregistrement ? 'Enregistrement...' : (modeEdition ? 'Enregistrer les modifications' : 'Ajouter le produit') }}
-            </button>
-          </div>
-
-        </form>
-      </section>
-    </div>
-
-  </main>
-</template>
-
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from "vue";
-import {
-  apiGet,
-  apiPostForm,
-  apiPut,
-  apiDelete,
-} from "@/utils/scripts/api";
+import { ref, computed, onMounted } from 'vue'
+import { apiGet, apiPost, apiPut, apiDelete } from '@/utils/scripts/api'
+import { utilisateur } from '@/utils/scripts/auth'
+
+/* =====================================================
+   INTERFACES
+===================================================== */
+
+interface CategorieProduit {
+    idCategorie: number
+    nom_categorie?: string
+    designation?: string
+    libelle?: string
+    nom?: string
+}
 
 interface Produit {
-  id: number;
-  nom: string;
-  reference: string;
-  description: string;
-  categorie: string;
-  prix_achat: string | number;
-  prix_vente: string | number;
-  quantite: number;
-  seuil_alerte: number;
-  image: string | null;
-  date_ajout?: string;
-  date_modification?: string;
-  actif: boolean;
+    Id_Produit: number
+    categorie: number | CategorieProduit
+    utilisateur: number
+    code_produit: string
+    designation: string
+    description: string | null
+    stock_disponible: number
+    seuil_alerte: number
+    actif: boolean
 }
 
-interface ProduitForm {
-  nom: string;
-  reference: string;
-  description: string;
-  categorie: string;
-  prix_achat: number;
-  prix_vente: number;
-  quantite: number;
-  seuil_alerte: number;
-  actif: boolean;
+interface FormulaireProduit {
+    categorie: string
+    code_produit: string
+    designation: string
+    description: string
+    stock_disponible: number
+    seuil_alerte: number
+    actif: boolean
 }
 
-const produits = ref<Produit[]>([]);
-const chargement = ref(false);
-const enregistrement = ref(false);
-const modalOuverte = ref(false);
-const modeEdition = ref(false);
 
-const recherche = ref("");
-const categorieFiltre = ref("");
+interface ProduitDetailProduit {
+    idDetailProduit: number
+    idProduit: number
+    date_debut: string
+    date_fin: string | null
+    prix_unitaire_externe: number
+    prix_unitaire_local: number
+    est_promotion: boolean
+}
 
-const erreur = ref("");
-const succes = ref("");
 
-const produitId = ref<number | null>(null);
-const fichierImage = ref<File | null>(null);
-const imageApercu = ref("");
+/* =====================================================
+   VARIABLES
+===================================================== */
 
-const BACKEND_URL = "http://127.0.0.1:8000";
+const produits = ref<Produit[]>([])
+const categories = ref<CategorieProduit[]>([])
 
-const formulaireInitial = (): ProduitForm => ({
-  nom: "",
-  reference: "",
-  description: "",
-  categorie: "",
-  prix_achat: 0,
-  prix_vente: 0,
-  quantite: 0,
-  seuil_alerte: 5,
-  actif: true,
-});
+const chargement = ref(false)
+const enregistrement = ref(false)
 
-const form = ref<ProduitForm>(formulaireInitial());
+const erreur = ref('')
+const succes = ref('')
 
-const categories = computed(() => {
-  return [...new Set(
-    produits.value
-      .map(p => p.categorie)
-      .filter(Boolean)
-  )].sort();
-});
+const recherche = ref('')
+const filtreStatut = ref('TOUS')
 
-const totalStock = computed(() => {
-  return produits.value.reduce(
-    (total, produit) => total + Number(produit.quantite || 0),
-    0
-  );
-});
+const afficherFormulaire = ref(false)
+const modeModification = ref(false)
+const produitEnModification = ref<number | null>(null)
+
+const formulaire = ref<FormulaireProduit>({
+    categorie: '',
+    code_produit: '',
+    designation: '',
+    description: '',
+    stock_disponible: 0,
+    seuil_alerte: 0,
+    actif: true
+})
+
+const detailFormulaire = ref<ProduitDetailProduit>({
+    idDetailProduit: 0,
+    idProduit: 0,
+    date_debut: '',
+    date_fin: null,
+    prix_unitaire_externe: 0,
+    prix_unitaire_local: 0,
+    est_promotion: false
+})
+
+/* =====================================================
+   UTILISATEUR CONNECTÉ
+===================================================== */
+
+const utilisateurConnecte = computed(() => utilisateur.value)
+
+const idUtilisateur = computed(() => {
+    const u = utilisateurConnecte.value as any
+
+    return Number(
+        u?.idUtilisateur ??
+        u?.id ??
+        u?.pk ??
+        0
+    )
+})
+
+const nomUtilisateur = computed(() => {
+    const u = utilisateurConnecte.value as any
+
+    return (
+        u?.nom_prenom ??
+        `${u?.first_name ?? ''} ${u?.last_name ?? ''}`.trim() ??
+        u?.username ??
+        ''
+    )
+})
+
+/* =====================================================
+   GÉNÉRATION AUTOMATIQUE DU CODE PRODUIT
+===================================================== */
+
+const prochainCodeProduit = computed(() => {
+    let maximum = 0
+
+    produits.value.forEach(produit => {
+        const correspondance = produit.code_produit?.match(/^PROD-(\d+)$/i)
+
+        if (correspondance) {
+            maximum = Math.max(maximum, Number(correspondance[1]))
+        }
+    })
+
+    return `PROD-${maximum + 1}`
+})
+
+/* =====================================================
+   CATÉGORIE SÉLECTIONNÉE
+===================================================== */
+
+const categorieSelectionnee = computed(() => {
+    return categories.value.find(
+        categorie =>
+            String(categorie.idCategorie) === formulaire.value.categorie
+    ) ?? null
+})
+
+function nomCategorie(categorie: CategorieProduit | number | null | undefined): string {
+    if (!categorie) return 'Non renseignée'
+
+    if (typeof categorie === 'number') {
+        const resultat = categories.value.find(
+            c => c.idCategorie === categorie
+        )
+
+        return resultat
+            ? nomCategorie(resultat)
+            : `Catégorie ${categorie}`
+    }
+
+    return (
+        categorie.nom_categorie ??
+        categorie.designation ??
+        categorie.libelle ??
+        categorie.nom ??
+        `Catégorie ${categorie.idCategorie}`
+    )
+}
+
+/* =====================================================
+   STATISTIQUES
+===================================================== */
+
+const totalProduits = computed(() => produits.value.length)
+
+const produitsActifs = computed(() =>
+    produits.value.filter(p => p.actif).length
+)
+
+const produitsInactifs = computed(() =>
+    produits.value.filter(p => !p.actif).length
+)
+
+const produitsStockFaible = computed(() =>
+    produits.value.filter(
+        p => p.stock_disponible <= p.seuil_alerte
+    ).length
+)
+
+/* =====================================================
+   RECHERCHE ET FILTRES
+===================================================== */
 
 const produitsFiltres = computed(() => {
-  const rechercheMin = recherche.value.toLowerCase().trim();
+    const rechercheTexte = recherche.value.toLowerCase().trim()
 
-  return produits.value.filter(produit => {
-    const correspondRecherche =
-      produit.nom.toLowerCase().includes(rechercheMin) ||
-      produit.reference.toLowerCase().includes(rechercheMin) ||
-      produit.categorie.toLowerCase().includes(rechercheMin);
+    return produits.value.filter(produit => {
+        const correspondRecherche =
+            produit.code_produit?.toLowerCase().includes(rechercheTexte) ||
+            produit.designation?.toLowerCase().includes(rechercheTexte) ||
+            nomCategorie(produit.categorie).toLowerCase().includes(rechercheTexte)
 
-    const correspondCategorie =
-      !categorieFiltre.value ||
-      produit.categorie === categorieFiltre.value;
+        const correspondStatut =
+            filtreStatut.value === 'TOUS' ||
+            (filtreStatut.value === 'ACTIF' && produit.actif) ||
+            (filtreStatut.value === 'INACTIF' && !produit.actif) ||
+            (
+                filtreStatut.value === 'STOCK_FAIBLE' &&
+                produit.stock_disponible <= produit.seuil_alerte
+            )
 
-    return correspondRecherche && correspondCategorie;
-  });
-});
+        return correspondRecherche && correspondStatut
+    })
+})
 
-function imageUrl(image: string | null) {
-  if (!image) return "";
+/* =====================================================
+   CHARGEMENT DES DONNÉES
+===================================================== */
 
-  if (image.startsWith("http://") || image.startsWith("https://")) {
-    return image;
-  }
+function extraireListe<T>(reponse: any): T[] {
+    if (Array.isArray(reponse)) return reponse
+    if (Array.isArray(reponse?.results)) return reponse.results
+    if (Array.isArray(reponse?.data)) return reponse.data
+    if (Array.isArray(reponse?.data?.results)) return reponse.data.results
 
-  return `${BACKEND_URL}${image.startsWith("/") ? "" : "/"}${image}`;
+    return []
 }
 
-function formaterPrix(prix: string | number) {
-  return Number(prix).toLocaleString("fr-FR", {
-    style: "currency",
-    currency: "XOF",
-    maximumFractionDigits: 0,
-  });
+async function chargerProduits(): Promise<void> {
+    try {
+        const reponse = await apiGet<any>('/produit/0/')
+
+        produits.value = extraireListe<Produit>(reponse)
+
+    } catch (e: any) {
+        console.error('Erreur chargement produits :', e)
+        erreur.value = e?.message ?? 'Impossible de charger les produits.'
+    }
 }
 
-function afficherSucces(message: string) {
-  succes.value = message;
-  erreur.value = "";
+async function chargerCategories(): Promise<void> {
+    try {
+        const reponse = await apiGet<any>('/categorie_produit/0/')
 
-  window.setTimeout(() => {
-    succes.value = "";
-  }, 3500);
+        categories.value = extraireListe<CategorieProduit>(reponse)
+
+    } catch (e: any) {
+        console.error('Erreur chargement catégories :', e)
+        erreur.value =
+            'Impossible de charger les catégories. Vérifiez la route API des catégories.'
+    }
 }
 
-async function chargerProduits() {
-  chargement.value = true;
-  erreur.value = "";
+async function chargerDonnees(): Promise<void> {
+    chargement.value = true
+    erreur.value = ''
 
-  try {
-    const resultat = await apiGet<Produit[]>("/produits/");
-    produits.value = resultat;
-  } catch (e) {
-    erreur.value = e instanceof Error
-      ? e.message
-      : "Impossible de charger les produits.";
-  } finally {
-    chargement.value = false;
-  }
+    await Promise.all([
+        chargerProduits(),
+        chargerCategories()
+    ])
+
+    chargement.value = false
 }
 
-function ouvrirAjout() {
-  modeEdition.value = false;
-  produitId.value = null;
-  form.value = formulaireInitial();
-  fichierImage.value = null;
-  imageApercu.value = "";
-  erreur.value = "";
-  modalOuverte.value = true;
+/* =====================================================
+   RÉINITIALISATION DU FORMULAIRE
+===================================================== */
+
+function reinitialiserFormulaire(): void {
+    formulaire.value = {
+        categorie: '',
+        code_produit: prochainCodeProduit.value,
+        designation: '',
+        description: '',
+        stock_disponible: 0,
+        seuil_alerte: 0,
+        actif: true
+    }
+
+    detailFormulaire.value = {
+        idDetailProduit: 0,
+        idProduit: 0,
+        date_debut: '',
+        date_fin: null,
+        prix_unitaire_externe: 0,
+        prix_unitaire_local: 0,
+        est_promotion: false
+    }
+
+    modeModification.value = false
+    produitEnModification.value = null
 }
 
-function ouvrirModification(produit: Produit) {
-  modeEdition.value = true;
-  produitId.value = produit.id;
+/* =====================================================
+   NOUVEAU PRODUIT
+===================================================== */
 
-  form.value = {
-    nom: produit.nom,
-    reference: produit.reference,
-    description: produit.description || "",
-    categorie: produit.categorie,
-    prix_achat: Number(produit.prix_achat),
-    prix_vente: Number(produit.prix_vente),
-    quantite: Number(produit.quantite),
-    seuil_alerte: Number(produit.seuil_alerte),
-    actif: produit.actif,
-  };
+function nouveauProduit(): void {
+    erreur.value = ''
+    succes.value = ''
 
-  fichierImage.value = null;
-  imageApercu.value = produit.image ? imageUrl(produit.image) : "";
-  erreur.value = "";
-  modalOuverte.value = true;
+    reinitialiserFormulaire()
+
+    afficherFormulaire.value = true
 }
 
-function selectionnerImage(event: Event) {
-  const cible = event.target as HTMLInputElement;
-  const fichier = cible.files?.[0];
+/* =====================================================
+   MODIFICATION D'UN PRODUIT
+===================================================== */
 
-  if (!fichier) return;
+function modifierProduit(produit: Produit): void {
+    erreur.value = ''
+    succes.value = ''
 
-  if (!fichier.type.startsWith("image/")) {
-    erreur.value = "Veuillez sélectionner un fichier image valide.";
-    cible.value = "";
-    return;
-  }
+    modeModification.value = true
+    produitEnModification.value = produit.Id_Produit
 
-  if (imageApercu.value.startsWith("blob:")) {
-    URL.revokeObjectURL(imageApercu.value);
-  }
+    formulaire.value = {
+        categorie: String(
+            typeof produit.categorie === 'object'
+                ? produit.categorie.idCategorie
+                : produit.categorie
+        ),
+        code_produit: produit.code_produit,
+        designation: produit.designation,
+        description: produit.description ?? '',
+        stock_disponible: produit.stock_disponible,
+        seuil_alerte: produit.seuil_alerte,
+        actif: produit.actif
+    }
 
-  fichierImage.value = fichier;
-  imageApercu.value = URL.createObjectURL(fichier);
-  erreur.value = "";
+    afficherFormulaire.value = true
 }
 
-function retirerImage() {
-  if (imageApercu.value.startsWith("blob:")) {
-    URL.revokeObjectURL(imageApercu.value);
-  }
+/* =====================================================
+   ANNULATION
+===================================================== */
 
-  fichierImage.value = null;
-  imageApercu.value = "";
+function retournerListe(): void {
+    afficherFormulaire.value = false
+    erreur.value = ''
+    succes.value = ''
+
+    reinitialiserFormulaire()
 }
 
-function fermerModal() {
-  modalOuverte.value = false;
+/* =====================================================
+   VALIDATION DU FORMULAIRE
+===================================================== */
 
-  if (imageApercu.value.startsWith("blob:")) {
-    URL.revokeObjectURL(imageApercu.value);
-  }
+function validerFormulaire(): boolean {
+    if (!formulaire.value.categorie) {
+        erreur.value = 'Veuillez sélectionner une catégorie.'
+        return false
+    }
 
-  fichierImage.value = null;
-  imageApercu.value = "";
+    if (!formulaire.value.designation.trim()) {
+        erreur.value = 'Veuillez renseigner la désignation du produit.'
+        return false
+    }
+
+    if (!Number.isInteger(formulaire.value.stock_disponible) ||
+        formulaire.value.stock_disponible < 0) {
+        erreur.value = 'Le stock disponible doit être un entier positif ou nul.'
+        return false
+    }
+
+    if (!Number.isInteger(formulaire.value.seuil_alerte) ||
+        formulaire.value.seuil_alerte < 0) {
+        erreur.value = 'Le seuil d’alerte doit être un entier positif ou nul.'
+        return false
+    }
+
+    if (!idUtilisateur.value) {
+        erreur.value = "Impossible d'identifier l'utilisateur connecté."
+        return false
+    }
+
+    return true
 }
 
-async function enregistrerProduit() {
-  if (enregistrement.value) return;
+/* =====================================================
+   ENREGISTREMENT ET MODIFICATION
+===================================================== */
 
-  erreur.value = "";
+async function enregistrerProduit(): Promise<void> {
+    erreur.value = ''
+    succes.value = ''
 
-  const donnees = new FormData();
+    if (!validerFormulaire()) return
 
-  donnees.append("nom", form.value.nom);
-  donnees.append("reference", form.value.reference);
-  donnees.append("description", form.value.description);
-  donnees.append("categorie", form.value.categorie);
-  donnees.append("prix_achat", String(form.value.prix_achat));
-  donnees.append("prix_vente", String(form.value.prix_vente));
-  donnees.append("quantite", String(form.value.quantite));
-  donnees.append("seuil_alerte", String(form.value.seuil_alerte));
-  donnees.append("actif", String(form.value.actif));
+    const donnees = {
+        categorie: Number(formulaire.value.categorie),
 
-  if (fichierImage.value) {
-    donnees.append("image", fichierImage.value);
-  }
+        utilisateur: idUtilisateur.value,
 
-  enregistrement.value = true;
+        code_produit: formulaire.value.code_produit,
 
-  try {
-    if (modeEdition.value && produitId.value !== null) {
-      await apiPut(
-        `/modifier_produit/${produitId.value}/`,
-        donnees
-      );
+        designation: formulaire.value.designation.trim(),
 
-      afficherSucces("Produit modifié avec succès.");
-    } else {
-  await apiPostForm(
-    "/ajouter_produit/",
-    donnees
-  );
+        description: formulaire.value.description.trim() || null,
 
-  afficherSucces("Produit ajouté avec succès.");
+        stock_disponible: Number(formulaire.value.stock_disponible),
+
+        seuil_alerte: Number(formulaire.value.seuil_alerte),
+
+        actif: formulaire.value.actif
+    }
+
+    enregistrement.value = true
+
+    try {
+        if (modeModification.value && produitEnModification.value !== null) {
+            await apiPut<any>(
+                `/produit/${produitEnModification.value}/`,
+                donnees
+            )
+
+            succes.value = 'Produit modifié avec succès.'
+
+        } else {
+            await apiPost<any>(
+                '/produit/0/',
+                donnees
+            )
+
+            succes.value = 'Produit enregistré avec succès.'
+        }
+
+        await chargerProduits()
+
+        afficherFormulaire.value = false
+        reinitialiserFormulaire()
+
+    } catch (e: any) {
+        console.error('Erreur enregistrement produit :', e)
+        console.error('Détails :', e?.response?.data)
+
+        erreur.value =
+            e?.message ??
+            "Une erreur est survenue lors de l'enregistrement du produit."
+
+    } finally {
+        enregistrement.value = false
+    }
 }
 
-    fermerModal();
-    await chargerProduits();
+/* =====================================================
+   SUPPRESSION D'UN PRODUIT
+===================================================== */
 
-  } catch (e) {
-    erreur.value = e instanceof Error
-      ? e.message
-      : "Une erreur est survenue lors de l'enregistrement.";
-  } finally {
-    enregistrement.value = false;
-  }
+async function supprimerProduit(produit: Produit): Promise<void> {
+    const confirmation = window.confirm(
+        `Voulez-vous vraiment supprimer le produit ${produit.code_produit} - ${produit.designation} ?`
+    )
+
+    if (!confirmation) return
+
+    erreur.value = ''
+    succes.value = ''
+
+    try {
+        await apiDelete<any>(
+            `/produit/${produit.Id_Produit}/`
+        )
+
+        succes.value = `Le produit ${produit.code_produit} a été supprimé.`
+
+        await chargerProduits()
+
+    } catch (e: any) {
+        console.error('Erreur suppression produit :', e)
+
+        erreur.value =
+            e?.message ??
+            'Impossible de supprimer ce produit.'
+    }
 }
 
-async function supprimerProduit(produit: Produit) {
-  const confirmation = window.confirm(
-    `Voulez-vous vraiment supprimer le produit "${produit.nom}" ?`
-  );
+/* =====================================================
+   FORMATAGE
+===================================================== */
 
-  if (!confirmation) return;
-
-  erreur.value = "";
-
-  try {
-    await apiDelete(`/supprimer_produit/${produit.id}/`);
-
-    produits.value = produits.value.filter(
-      p => p.id !== produit.id
-    );
-
-    afficherSucces("Produit supprimé avec succès.");
-
-  } catch (e) {
-    erreur.value = e instanceof Error
-      ? e.message
-      : "Impossible de supprimer ce produit.";
-  }
+function dateHeureActuelle(): string {
+    return new Intl.DateTimeFormat('fr-FR', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hourCycle: 'h23'
+    }).format(new Date()).replace(',', '')
 }
 
-onMounted(chargerProduits);
+function stockFaible(produit: Produit): boolean {
+    return produit.stock_disponible <= produit.seuil_alerte
+}
 
-onBeforeUnmount(() => {
-  if (imageApercu.value.startsWith("blob:")) {
-    URL.revokeObjectURL(imageApercu.value);
-  }
-});
+/* =====================================================
+   INITIALISATION
+===================================================== */
+
+onMounted(async () => {
+    await chargerDonnees()
+})
 </script>
+
+<template>
+    <div class="page-produit">
+
+        <!-- EN-TÊTE -->
+
+        <div class="page-header">
+            <div>
+                <h1>
+                    {{ afficherFormulaire
+                        ? (modeModification ? 'Modifier un produit' : 'Nouveau produit')
+                        : 'Gestion des produits'
+                    }}
+                </h1>
+
+                <p>
+                    {{ afficherFormulaire
+                        ? 'Enregistrement des informations du produit'
+                        : 'Consultation et gestion des produits du stock'
+                    }}
+                </p>
+            </div>
+
+            <button
+                v-if="!afficherFormulaire"
+                type="button"
+                class="btn-nouveau"
+                @click="nouveauProduit"
+            >
+                ＋ Nouveau produit
+            </button>
+
+            <button
+                v-else
+                type="button"
+                class="btn-retour"
+                @click="retournerListe"
+            >
+                ← Retour à la liste
+            </button>
+        </div>
+
+        <!-- MESSAGES -->
+
+        <div v-if="erreur" class="message erreur">
+            <span>⚠</span>
+            <span>{{ erreur }}</span>
+            <button type="button" @click="erreur = ''">×</button>
+        </div>
+
+        <div v-if="succes" class="message succes">
+            <span>✓</span>
+            <span>{{ succes }}</span>
+            <button type="button" @click="succes = ''">×</button>
+        </div>
+
+        <div v-if="chargement" class="chargement">
+            Chargement des données...
+        </div>
+
+        <!-- LISTE DES PRODUITS -->
+
+        <div v-else-if="!afficherFormulaire">
+
+            <!-- STATISTIQUES -->
+
+            <div class="statistiques">
+
+                <div class="stat-card">
+                    <div class="stat-icon vert">📦</div>
+                    <div>
+                        <span>Total des produits</span>
+                        <h2>{{ totalProduits }}</h2>
+                    </div>
+                </div>
+
+                <div class="stat-card">
+                    <div class="stat-icon bleu">✓</div>
+                    <div>
+                        <span>Produits actifs</span>
+                        <h2>{{ produitsActifs }}</h2>
+                    </div>
+                </div>
+
+                <div class="stat-card">
+                    <div class="stat-icon gris">○</div>
+                    <div>
+                        <span>Produits inactifs</span>
+                        <h2>{{ produitsInactifs }}</h2>
+                    </div>
+                </div>
+
+                <div class="stat-card">
+                    <div class="stat-icon orange">⚠</div>
+                    <div>
+                        <span>Stocks faibles</span>
+                        <h2>{{ produitsStockFaible }}</h2>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- LISTE -->
+
+            <section class="card-liste">
+
+                <div class="outils-produits">
+
+                    <div class="recherche">
+                        <span>⌕</span>
+
+                        <input
+                            v-model="recherche"
+                            type="search"
+                            placeholder="Rechercher par code, désignation ou catégorie..."
+                        >
+                    </div>
+
+                    <select v-model="filtreStatut" class="filtre">
+                        <option value="TOUS">Tous les produits</option>
+                        <option value="ACTIF">Produits actifs</option>
+                        <option value="INACTIF">Produits inactifs</option>
+                        <option value="STOCK_FAIBLE">Stocks faibles</option>
+                    </select>
+
+                </div>
+
+                <!-- TABLEAU -->
+
+                <div
+                    v-if="produitsFiltres.length > 0"
+                    class="tableau-responsive"
+                >
+
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Code produit</th>
+                                <th>Désignation</th>
+                                <th>Catégorie</th>
+                                <th>Stock disponible</th>
+                                <th>Seuil d'alerte</th>
+                                <th>État du stock</th>
+                                <th>Statut</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+                            <tr
+                                v-for="produit in produitsFiltres"
+                                :key="produit.Id_Produit"
+                            >
+
+                                <td>
+                                    <strong class="code-produit">
+                                        {{ produit.code_produit }}
+                                    </strong>
+                                </td>
+
+                                <td>
+                                    <strong>{{ produit.designation }}</strong>
+
+                                    <small
+                                        v-if="produit.description"
+                                        class="description"
+                                    >
+                                        {{ produit.description }}
+                                    </small>
+                                </td>
+
+                                <td>
+                                    {{ nomCategorie(produit.categorie) }}
+                                </td>
+
+                                <td>
+                                    <strong>{{ produit.stock_disponible }}</strong>
+                                </td>
+
+                                <td>
+                                    {{ produit.seuil_alerte }}
+                                </td>
+
+                                <td>
+                                    <span
+                                        v-if="stockFaible(produit)"
+                                        class="badge-stock-faible"
+                                    >
+                                        ⚠ Stock faible
+                                    </span>
+
+                                    <span
+                                        v-else
+                                        class="badge-stock-normal"
+                                    >
+                                        ✓ Stock normal
+                                    </span>
+                                </td>
+
+                                <td>
+                                    <span
+                                        :class="produit.actif ? 'badge-actif' : 'badge-inactif'"
+                                    >
+                                        {{ produit.actif ? 'Actif' : 'Inactif' }}
+                                    </span>
+                                </td>
+
+                                <td>
+                                    <div class="actions-tableau">
+
+                                        <button
+                                            type="button"
+                                            class="btn-modifier"
+                                            title="Modifier"
+                                            @click="modifierProduit(produit)"
+                                        >
+                                            ✎
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            class="btn-supprimer"
+                                            title="Supprimer"
+                                            @click="supprimerProduit(produit)"
+                                        >
+                                            🗑
+                                        </button>
+
+                                    </div>
+                                </td>
+
+                            </tr>
+                        </tbody>
+                    </table>
+
+                </div>
+
+                <div v-else class="liste-vide">
+                    <span>📦</span>
+                    <h3>Aucun produit trouvé</h3>
+                    <p>
+                        Aucun produit ne correspond à votre recherche.
+                    </p>
+                </div>
+
+                <div class="pied-tableau">
+                    {{ produitsFiltres.length }} produit(s) affiché(s)
+                </div>
+
+            </section>
+
+        </div>
+
+        <!-- FORMULAIRE -->
+
+        <form
+            v-else
+            class="formulaire-produit"
+            @submit.prevent="enregistrerProduit"
+        >
+
+            <!-- INFORMATIONS GÉNÉRALES -->
+
+            <section class="section-formulaire">
+
+                <div class="titre-section">
+                    <span>01</span>
+
+                    <div>
+                        <h2>Informations générales</h2>
+                        <p>Informations d'identification du produit</p>
+                    </div>
+                </div>
+
+                <div class="grille-formulaire">
+
+                    <div class="champ">
+                        <label>Code produit</label>
+
+                        <input
+                            v-model="formulaire.code_produit"
+                            type="text"
+                            readonly
+                        >
+
+                        <small>
+                            Généré automatiquement par l'application.
+                        </small>
+                    </div>
+
+                    <div class="champ">
+                        <label>Date et heure</label>
+
+                        <input
+                            :value="dateHeureActuelle()"
+                            type="text"
+                            readonly
+                        >
+                    </div>
+
+                    <div class="champ">
+                        <label>Catégorie <span>*</span></label>
+
+                        <select
+                            v-model="formulaire.categorie"
+                            required
+                        >
+                            <option value="">
+                                Sélectionner une catégorie
+                            </option>
+
+                            <option
+                                v-for="categorie in categories"
+                                :key="categorie.idCategorie"
+                                :value="String(categorie.idCategorie)"
+                            >
+                                {{ nomCategorie(categorie) }}
+                            </option>
+                        </select>
+                    </div>
+
+                    <div class="champ">
+                        <label>Désignation <span>*</span></label>
+
+                        <input
+                            v-model="formulaire.designation"
+                            type="text"
+                            maxlength="150"
+                            placeholder="Nom du produit"
+                            required
+                        >
+                    </div>
+
+                    <div class="champ champ-complet">
+                        <label>Description</label>
+
+                        <textarea
+                            v-model="formulaire.description"
+                            rows="4"
+                            placeholder="Description du produit..."
+                        ></textarea>
+                    </div>
+
+                </div>
+
+            </section>
+
+         
+
+            <section class="section-formulaire">
+
+                <div class="titre-section">
+                    <span>02</span>
+
+                    <div>
+                        <h2>Détails</h2>
+                        <p>Détails sur les prix du produit</p>
+                    </div>
+                </div>
+
+                <div class="grille-formulaire">
+
+                    <div class="champ">
+                        <label>Prix unitaire local</label>
+
+                        <input
+                            v-model="detailFormulaire.prix_unitaire_local"
+                            type="text"
+                            readonly
+                        >
+                    </div>
+
+                    <div class="champ">
+                        <label>Prix unitaire externe</label>
+
+                        <input
+                            v-model="detailFormulaire.prix_unitaire_externe"
+                            type="text"
+                            readonly
+                        >
+                    </div>
+                </div>
+
+            </section>
+
+            <!-- GESTION DU STOCK -->
+
+            <section class="section-formulaire">
+
+                <div class="titre-section">
+                    <span>02</span>
+
+                    <div>
+                        <h2>Gestion du stock</h2>
+                        <p>Définition du stock disponible et du seuil d'alerte</p>
+                    </div>
+                </div>
+
+                <div class="grille-formulaire">
+
+                    <div class="champ">
+                        <label>Stock disponible <span>*</span></label>
+
+                        <input
+                            v-model.number="formulaire.stock_disponible"
+                            type="number"
+                            min="0"
+                            step="1"
+                            required
+                        >
+
+                        <small>
+                            Quantité actuellement disponible.
+                        </small>
+                    </div>
+
+                    <div class="champ">
+                        <label>Seuil d'alerte <span>*</span></label>
+
+                        <input
+                            v-model.number="formulaire.seuil_alerte"
+                            type="number"
+                            min="0"
+                            step="1"
+                            required
+                        >
+
+                        <small>
+                            Une alerte sera signalée lorsque le stock sera inférieur ou égal à cette valeur.
+                        </small>
+                    </div>
+
+                </div>
+
+                <div
+                    class="apercu-stock"
+                    :class="{
+                        faible: formulaire.stock_disponible <= formulaire.seuil_alerte
+                    }"
+                >
+                    <div>
+                        <span>État prévisionnel du stock</span>
+
+                        <strong>
+                            {{
+                                formulaire.stock_disponible <= formulaire.seuil_alerte
+                                    ? '⚠ Stock faible'
+                                    : '✓ Stock normal'
+                            }}
+                        </strong>
+                    </div>
+
+                    <div>
+                        <span>Stock disponible</span>
+                        <strong>{{ formulaire.stock_disponible }}</strong>
+                    </div>
+
+                </div>
+
+            </section>
+
+            <!-- STATUT -->
+
+            <section class="section-formulaire">
+
+                <div class="titre-section">
+                    <span>03</span>
+
+                    <div>
+                        <h2>Statut du produit</h2>
+                        <p>Activation ou désactivation du produit</p>
+                    </div>
+                </div>
+
+                <label class="choix-actif">
+                    <input
+                        v-model="formulaire.actif"
+                        type="checkbox"
+                    >
+
+                    <span>
+                        <strong>Produit actif</strong>
+                        <small>
+                            Un produit actif peut être utilisé dans les opérations de vente.
+                        </small>
+                    </span>
+                </label>
+
+            </section>
+
+            <!-- UTILISATEUR -->
+
+            <section class="section-formulaire">
+
+                <div class="titre-section">
+                    <span>04</span>
+
+                    <div>
+                        <h2>Utilisateur responsable</h2>
+                        <p>Utilisateur connecté à l'application</p>
+                    </div>
+                </div>
+
+                <div class="champ">
+                    <label>Utilisateur</label>
+
+                    <input
+                        :value="nomUtilisateur || 'Utilisateur connecté'"
+                        type="text"
+                        readonly
+                    >
+                </div>
+
+            </section>
+
+            <!-- ACTIONS -->
+
+            <div class="actions-formulaire">
+
+                <button
+                    type="button"
+                    class="btn-annuler"
+                    :disabled="enregistrement"
+                    @click="retournerListe"
+                >
+                    Annuler
+                </button>
+
+                <button
+                    type="submit"
+                    class="btn-enregistrer"
+                    :disabled="enregistrement"
+                >
+                    {{
+                        enregistrement
+                            ? 'Enregistrement...'
+                            : modeModification
+                                ? 'Enregistrer les modifications'
+                                : 'Enregistrer le produit'
+                    }}
+                </button>
+
+            </div>
+
+        </form>
+
+    </div>
+</template>
 
 <style scoped>
 * {
-  box-sizing: border-box;
+    box-sizing: border-box;
 }
 
-.produit-page {
-  width: 100%;
-  min-width: 0;
-  padding: 25px;
-  color: #202938;
-  background: #f5f7fb;
-  min-height: 100vh;
+.page-produit {
+    min-height: 100vh;
+    padding: 25px;
+    background: #edf4ee;
+    color: #263b2c;
 }
+
+/* EN-TÊTE */
 
 .page-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  margin-bottom: 25px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 15px;
+    margin-bottom: 25px;
 }
 
 .page-header h1 {
-  font-size: 25px;
-  margin: 0 0 7px;
-  font-weight: 700;
+    margin-bottom: 6px;
+    color: #176b3a;
+    font-size: 24px;
 }
 
 .page-header p {
-  margin: 0;
-  color: #87909e;
-  font-size: 14px;
+    color: #78887c;
+    font-size: 13px;
 }
 
-.btn-primary {
-  border: none;
-  background: #168b55;
-  color: white;
-  padding: 12px 18px;
-  border-radius: 8px;
-  cursor: pointer;
-  font-weight: 600;
-  transition: 0.2s;
+.btn-nouveau,
+.btn-retour {
+    padding: 13px 18px;
+    border: none;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: .2s;
 }
 
-.btn-primary:hover {
-  background: #107246;
+.btn-nouveau {
+    background: #23834a;
+    color: white;
 }
 
-.btn-primary:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
+.btn-nouveau:hover {
+    background: #176b3a;
 }
 
-.btn-primary span {
-  font-size: 19px;
-  margin-right: 5px;
+.btn-retour {
+    background: #e1f0e5;
+    color: #176b3a;
 }
 
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 18px;
-  margin-bottom: 25px;
+/* MESSAGES */
+
+.message {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 13px 15px;
+    margin-bottom: 15px;
+    border-radius: 8px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.message button {
+    margin-left: auto;
+    border: none;
+    background: transparent;
+    font-size: 20px;
+    cursor: pointer;
+}
+
+.erreur {
+    border: 1px solid #f1cccc;
+    background: #fff0f0;
+    color: #b52b2b;
+}
+
+.succes {
+    border: 1px solid #c9e9d0;
+    background: #e9f8ed;
+    color: #176b3a;
+}
+
+.chargement {
+    padding: 45px;
+    text-align: center;
+    color: #718276;
+}
+
+/* STATISTIQUES */
+
+.statistiques {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 18px;
+    margin-bottom: 22px;
 }
 
 .stat-card {
-  background: white;
-  border: 1px solid #edf0f5;
-  border-radius: 12px;
-  padding: 20px;
-  display: flex;
-  align-items: center;
-  gap: 15px;
-  min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    padding: 20px;
+    border: 1px solid #e0eae2;
+    border-radius: 11px;
+    background: white;
+    box-shadow: 0 3px 12px rgba(25, 70, 40, .04);
 }
 
 .stat-icon {
-  width: 45px;
-  height: 45px;
-  border-radius: 10px;
-  display: grid;
-  place-items: center;
-  font-size: 21px;
-  font-weight: bold;
-  flex-shrink: 0;
+    display: grid;
+    width: 46px;
+    height: 46px;
+    flex-shrink: 0;
+    place-items: center;
+    border-radius: 10px;
+    font-size: 21px;
 }
 
-.blue {
-  background: #e9f1ff;
-  color: #3278d5;
+.stat-icon.vert {
+    background: #e4f5e9;
 }
 
-.green {
-  background: #e4f8ee;
-  color: #168b55;
+.stat-icon.bleu {
+    background: #e7f0ff;
 }
 
-.orange {
-  background: #fff2df;
-  color: #e69a27;
+.stat-icon.gris {
+    background: #edf0ed;
 }
 
-.purple {
-  background: #f0eaff;
-  color: #8457d6;
+.stat-icon.orange {
+    background: #fff1df;
 }
 
-.stat-card p {
-  color: #87909e;
-  font-size: 13px;
-  margin: 0 0 7px;
+.stat-card span {
+    color: #718276;
+    font-size: 12px;
 }
 
 .stat-card h2 {
-  font-size: 23px;
-  margin: 0;
+    margin-top: 5px;
+    color: #176b3a;
+    font-size: 24px;
 }
 
-.products-container {
-  background: white;
-  border-radius: 12px;
-  padding: 20px;
-  border: 1px solid #edf0f5;
-  min-width: 0;
-}
+/* LISTE */
 
-.toolbar {
-  display: flex;
-  gap: 12px;
-  margin-bottom: 20px;
-}
-
-.search-box {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  border: 1px solid #e4e8ef;
-  border-radius: 8px;
-  padding: 0 13px;
-  flex: 1;
-  min-width: 150px;
-}
-
-.search-box span {
-  color: #8993a3;
-  font-size: 22px;
-}
-
-.search-box input {
-  width: 100%;
-  border: none;
-  outline: none;
-  padding: 12px 0;
-  font-size: 14px;
-  background: transparent;
-}
-
-.filter-select {
-  min-width: 190px;
-  border: 1px solid #e4e8ef;
-  border-radius: 8px;
-  padding: 0 12px;
-  outline: none;
-  background: white;
-  color: #384354;
-}
-
-.btn-refresh {
-  padding: 10px 15px;
-  border: 1px solid #e4e8ef;
-  background: white;
-  border-radius: 8px;
-  cursor: pointer;
-  color: #475467;
-}
-
-.btn-refresh:hover {
-  background: #f5f7fb;
-}
-
-.table-wrapper {
-  width: 100%;
-  overflow-x: auto;
-}
-
-.products-table {
-  width: 100%;
-  border-collapse: collapse;
-  min-width: 850px;
-}
-
-.products-table th {
-  background: #f8fafc;
-  color: #7b8493;
-  text-align: left;
-  font-size: 12px;
-  font-weight: 600;
-  padding: 15px 12px;
-  white-space: nowrap;
-}
-
-.products-table td {
-  border-bottom: 1px solid #edf0f5;
-  padding: 13px 12px;
-  font-size: 13px;
-  color: #465163;
-}
-
-.product-info {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  min-width: 190px;
-}
-
-.product-image,
-.no-image {
-  width: 43px;
-  height: 43px;
-  border-radius: 7px;
-  object-fit: cover;
-  flex-shrink: 0;
-}
-
-.no-image {
-  display: grid;
-  place-items: center;
-  background: #edf1f5;
-  color: #8b95a3;
-  font-size: 10px;
-  font-weight: bold;
-}
-
-.product-info strong {
-  display: block;
-  color: #263244;
-  font-size: 13px;
-  max-width: 220px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.product-info small {
-  display: block;
-  color: #9aa2af;
-  margin-top: 5px;
-  max-width: 220px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.price {
-  color: #168b55;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.stock-badge,
-.status-badge {
-  display: inline-block;
-  padding: 5px 9px;
-  border-radius: 20px;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.good-stock,
-.active {
-  background: #e5f8ed;
-  color: #168b55;
-}
-
-.low-stock {
-  background: #fff0e8;
-  color: #d65b2b;
-}
-
-.inactive {
-  background: #eef0f3;
-  color: #687386;
-}
-
-.actions {
-  display: flex;
-  gap: 7px;
-}
-
-.action-btn {
-  width: 31px;
-  height: 31px;
-  border: none;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 15px;
-}
-
-.edit {
-  color: #2878d0;
-  background: #eaf2ff;
-}
-
-.delete {
-  color: #d84d4d;
-  background: #ffeded;
-}
-
-.action-btn:hover {
-  filter: brightness(0.95);
-}
-
-.mobile-products {
-  display: none;
-}
-
-.empty-state {
-  text-align: center;
-  padding: 55px 15px;
-  color: #8b95a3;
-}
-
-.empty-icon {
-  font-size: 40px;
-  margin-bottom: 12px;
-}
-
-.empty-state h3 {
-  color: #344054;
-  margin: 0 0 8px;
-}
-
-.empty-state p {
-  font-size: 13px;
-}
-
-.loading {
-  text-align: center;
-  padding: 40px;
-  color: #7b8493;
-}
-
-.message {
-  padding: 12px 15px;
-  border-radius: 7px;
-  margin-bottom: 15px;
-  font-size: 13px;
-}
-
-.error-message {
-  background: #fff0f0;
-  color: #c83d3d;
-}
-
-.success-message {
-  background: #e8f8ef;
-  color: #168b55;
-}
-
-/* MODAL */
-
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  background: rgba(119, 132, 155, 0.58);
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  padding: 20px;
-  overflow-y: auto;
-}
-
-.product-modal {
-  background: white;
-  width: 100%;
-  max-width: 680px;
-  max-height: calc(100vh - 40px);
-  overflow-y: auto;
-  border-radius: 13px;
-  padding: 25px;
-  box-shadow: 0 15px 50px rgba(0, 0, 0, 0.18);
-}
-
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 22px;
-  gap: 15px;
-}
-
-.modal-header h2 {
-  margin: 0 0 6px;
-  font-size: 20px;
-}
-
-.modal-header p {
-  margin: 0;
-  color: #8b95a3;
-  font-size: 13px;
-}
-
-.close-btn {
-  border: none;
-  background: #f0f2f5;
-  color: #526071;
-  width: 32px;
-  height: 32px;
-  border-radius: 7px;
-  font-size: 22px;
-  cursor: pointer;
-}
-
-.form-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 17px;
-}
-
-.form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  min-width: 0;
-}
-
-.form-group.full {
-  grid-column: 1 / -1;
-}
-
-.form-group label {
-  color: #465163;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.form-group input:not([type="checkbox"]):not([type="file"]),
-.form-group textarea {
-  width: 100%;
-  padding: 11px 12px;
-  border: 1px solid #dfe4eb;
-  border-radius: 7px;
-  outline: none;
-  font-size: 13px;
-  font-family: inherit;
-  color: #344054;
-}
-
-.form-group input:focus,
-.form-group textarea:focus {
-  border-color: #168b55;
-}
-
-.form-group input[type="file"] {
-  font-size: 13px;
-  max-width: 100%;
-}
-
-.form-group textarea {
-  resize: vertical;
-}
-
-.checkbox-group label {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  cursor: pointer;
-}
-
-.image-preview {
-  display: flex;
-  align-items: center;
-  gap: 15px;
-  flex-wrap: wrap;
-}
-
-.image-preview img {
-  width: 85px;
-  height: 85px;
-  border-radius: 8px;
-  object-fit: cover;
-}
-
-.image-preview button {
-  border: none;
-  background: #fff0f0;
-  color: #c83d3d;
-  padding: 8px 12px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-
-.modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 25px;
-  flex-wrap: wrap;
-}
-
-.btn-cancel {
-  background: #eef0f3;
-  color: #475467;
-  border: none;
-  border-radius: 7px;
-  padding: 11px 17px;
-  cursor: pointer;
-}
-
-/* TABLETTE */
-
-@media (max-width: 1050px) {
-  .stats-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .produit-page {
+.card-liste {
     padding: 20px;
-  }
+    border: 1px solid #e0eae2;
+    border-radius: 12px;
+    background: white;
+    box-shadow: 0 3px 12px rgba(25, 70, 40, .04);
 }
 
-/* MOBILE */
-
-@media (max-width: 650px) {
-  .produit-page {
-    padding: 14px;
-  }
-
-  .page-header {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 15px;
-  }
-
-  .page-header h1 {
-    font-size: 21px;
-  }
-
-  .page-header .btn-primary {
-    width: 100%;
-  }
-
-  .stats-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
-
-  .stat-card {
-    padding: 13px 10px;
-    gap: 9px;
-  }
-
-  .stat-icon {
-    width: 36px;
-    height: 36px;
-    font-size: 17px;
-  }
-
-  .stat-card p {
-    font-size: 11px;
-  }
-
-  .stat-card h2 {
-    font-size: 19px;
-  }
-
-  .products-container {
-    padding: 13px;
-  }
-
-  .toolbar {
-    flex-direction: column;
-  }
-
-  .search-box {
-    min-height: 43px;
-    flex: auto;
-  }
-
-  .filter-select,
-  .btn-refresh {
-    width: 100%;
-    min-height: 42px;
-  }
-
-  .table-wrapper {
-    display: none;
-  }
-
-  .mobile-products {
-    display: grid;
-    gap: 13px;
-  }
-
-  .mobile-product-card {
-    border: 1px solid #edf0f5;
-    border-radius: 10px;
-    padding: 14px;
-    background: white;
-  }
-
-  .mobile-card-header {
+.outils-produits {
     display: flex;
     align-items: center;
-    gap: 12px;
-  }
+    justify-content: space-between;
+    gap: 15px;
+    margin-bottom: 20px;
+}
 
-  .mobile-card-header img,
-  .mobile-no-image {
-    width: 58px;
-    height: 58px;
-    object-fit: cover;
+.recherche {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 520px;
+    max-width: 100%;
+    padding: 11px 14px;
+    border: 1px solid #dce6de;
     border-radius: 8px;
-    flex-shrink: 0;
-  }
+    background: #f7faf7;
+}
 
-  .mobile-product-title {
-    min-width: 0;
-  }
+.recherche:focus-within {
+    border-color: #23834a;
+    box-shadow: 0 0 0 3px rgba(35, 131, 74, .08);
+}
 
-  .mobile-product-title h3 {
-    font-size: 14px;
-    color: #263244;
-    margin: 0 0 5px;
-    overflow-wrap: anywhere;
-  }
+.recherche span {
+    color: #718276;
+    font-size: 21px;
+}
 
-  .mobile-product-title small {
+.recherche input {
+    width: 100%;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: #263b2c;
+    font-size: 13px;
+}
+
+.filtre {
+    min-height: 43px;
+    padding: 10px 13px;
+    border: 1px solid #dce6de;
+    border-radius: 8px;
+    outline: none;
+    background: white;
+    color: #405a47;
+    font-size: 12px;
+}
+
+/* TABLEAU */
+
+.tableau-responsive {
+    width: 100%;
+    overflow-x: auto;
+}
+
+table {
+    width: 100%;
+    min-width: 1050px;
+    border-collapse: collapse;
+}
+
+thead {
+    background: #f0f7f1;
+}
+
+th {
+    padding: 15px 12px;
+    color: #526e59;
+    text-align: left;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+td {
+    padding: 14px 12px;
+    border-top: 1px solid #edf1ed;
+    color: #526357;
+    font-size: 12px;
+}
+
+tbody tr:hover {
+    background: #f8fbf8;
+}
+
+.code-produit {
+    color: #176b3a;
+}
+
+.description {
     display: block;
-    color: #8993a3;
-    margin-bottom: 7px;
-  }
+    max-width: 180px;
+    margin-top: 5px;
+    color: #89968c;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
 
-  .mobile-product-details {
+.badge-stock-faible,
+.badge-stock-normal,
+.badge-actif,
+.badge-inactif {
+    display: inline-block;
+    padding: 6px 10px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.badge-stock-faible {
+    background: #fff1df;
+    color: #a56a17;
+}
+
+.badge-stock-normal,
+.badge-actif {
+    background: #e4f5e9;
+    color: #176b3a;
+}
+
+.badge-inactif {
+    background: #edf0ed;
+    color: #69766b;
+}
+
+.actions-tableau {
+    display: flex;
+    gap: 7px;
+}
+
+.actions-tableau button {
+    display: grid;
+    width: 32px;
+    height: 32px;
+    place-items: center;
+    border: none;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: .2s;
+}
+
+.btn-modifier {
+    background: #e7f0ff;
+    color: #2763a5;
+}
+
+.btn-modifier:hover {
+    background: #d5e5ff;
+}
+
+.btn-supprimer {
+    background: #fff0f0;
+    color: #bd3535;
+}
+
+.btn-supprimer:hover {
+    background: #ffdddd;
+}
+
+.liste-vide {
+    padding: 50px 15px;
+    color: #718276;
+    text-align: center;
+}
+
+.liste-vide span {
+    font-size: 38px;
+}
+
+.liste-vide h3 {
+    margin: 12px 0 7px;
+    color: #176b3a;
+}
+
+.liste-vide p {
+    font-size: 12px;
+}
+
+.pied-tableau {
+    padding-top: 15px;
+    margin-top: 15px;
+    border-top: 1px solid #edf1ed;
+    color: #718276;
+    font-size: 12px;
+}
+
+/* FORMULAIRE */
+
+.formulaire-produit {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+.section-formulaire {
+    padding: 23px;
+    border: 1px solid #e0eae2;
+    border-radius: 12px;
+    background: white;
+    box-shadow: 0 3px 12px rgba(25, 70, 40, .04);
+}
+
+.titre-section {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    margin-bottom: 22px;
+    padding-bottom: 15px;
+    border-bottom: 1px solid #edf1ed;
+}
+
+.titre-section > span {
+    display: grid;
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    place-items: center;
+    border-radius: 9px;
+    background: #e4f5e9;
+    color: #176b3a;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.titre-section h2 {
+    margin-bottom: 5px;
+    color: #176b3a;
+    font-size: 16px;
+}
+
+.titre-section p {
+    color: #89968c;
+    font-size: 11px;
+}
+
+.grille-formulaire {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 13px;
-    padding: 14px 0;
-    margin-top: 12px;
-    border-top: 1px solid #edf0f5;
-    border-bottom: 1px solid #edf0f5;
-  }
+    gap: 18px;
+}
 
-  .mobile-product-details div {
+.champ {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin-bottom: 15px;
+}
+
+.champ-complet {
+    grid-column: 1 / -1;
+}
+
+.champ label {
+    color: #405a47;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.champ label span {
+    color: #d94343;
+}
+
+.champ input,
+.champ select,
+.champ textarea {
+    width: 100%;
+    min-height: 43px;
+    padding: 10px 12px;
+    border: 1px solid #dce7dd;
+    border-radius: 7px;
+    outline: none;
+    background: white;
+    color: #263e2d;
+    font-family: inherit;
+    font-size: 13px;
+    transition: .2s;
+}
+
+.champ input:focus,
+.champ select:focus,
+.champ textarea:focus {
+    border-color: #23834a;
+    box-shadow: 0 0 0 3px rgba(35, 131, 74, .08);
+}
+
+.champ input[readonly] {
+    background: #f0f6f1;
+    color: #52715a;
+}
+
+.champ textarea {
+    resize: vertical;
+}
+
+.champ small {
+    color: #89968c;
+    font-size: 11px;
+}
+
+/* APERÇU STOCK */
+
+.apercu-stock {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 15px;
+    padding: 18px;
+    margin-top: 10px;
+    border-radius: 9px;
+    background: #eaf5ed;
+}
+
+.apercu-stock.faible {
+    background: #fff3e3;
+}
+
+.apercu-stock div {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.apercu-stock span {
+    color: #627668;
+    font-size: 12px;
+}
+
+.apercu-stock strong {
+    color: #176b3a;
+    font-size: 15px;
+}
+
+.apercu-stock.faible strong {
+    color: #a56a17;
+}
+
+/* STATUT */
+
+.choix-actif {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    padding: 15px;
+    border: 1px solid #dce7dd;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.choix-actif input {
+    width: 18px;
+    height: 18px;
+    accent-color: #23834a;
+    cursor: pointer;
+}
+
+.choix-actif span {
     display: flex;
     flex-direction: column;
     gap: 5px;
-    min-width: 0;
-  }
-
-  .mobile-product-details span {
-    font-size: 11px;
-    color: #8993a3;
-  }
-
-  .mobile-product-details strong {
-    font-size: 13px;
-    overflow-wrap: anywhere;
-  }
-
-  .mobile-card-actions {
-    display: flex;
-    gap: 9px;
-    margin-top: 13px;
-  }
-
-  .mobile-card-actions button {
-    flex: 1;
-    padding: 10px 5px;
-    border: none;
-    border-radius: 6px;
-    font-size: 12px;
-    cursor: pointer;
-  }
-
-  .btn-edit {
-    background: #eaf2ff;
-    color: #2878d0;
-  }
-
-  .btn-delete {
-    background: #ffeded;
-    color: #b60000;
-  }
-
-  .product-modal {
-    padding: 18px;
-  }
-
-  .form-grid {
-    grid-template-columns: 1fr;
-    gap: 13px;
-  }
-
-  .form-group.full {
-    grid-column: auto;
-  }
-
-  .modal-actions {
-    flex-direction: column-reverse;
-  }
-
-  .modal-actions button {
-    width: 100%;
-  }
 }
 
-@media (max-width: 380px) {
-  .stats-grid {
-    grid-template-columns: 1fr;
-  }
+.choix-actif strong {
+    color: #405a47;
+    font-size: 13px;
+}
 
-  .mobile-card-actions {
-    flex-direction: column;
-  }
+.choix-actif small {
+    color: #89968c;
+    font-size: 11px;
+}
+
+/* ACTIONS */
+
+.actions-formulaire {
+    display: flex;
+    justify-content: flex-end;
+    gap: 12px;
+    padding-bottom: 25px;
+}
+
+.actions-formulaire button {
+    padding: 13px 20px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: .2s;
+}
+
+.actions-formulaire button:disabled {
+    opacity: .6;
+    cursor: not-allowed;
+}
+
+.btn-annuler {
+    border: 1px solid #dce7dd;
+    background: white;
+    color: #657468;
+}
+
+.btn-annuler:hover {
+    background: #f3f6f3;
+}
+
+.btn-enregistrer {
+    border: none;
+    background: #23834a;
+    color: white;
+}
+
+.btn-enregistrer:hover {
+    background: #176b3a;
+}
+
+/* RESPONSIVE */
+
+@media (max-width: 1100px) {
+    .statistiques {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 750px) {
+    .outils-produits {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .recherche,
+    .filtre {
+        width: 100%;
+    }
+}
+
+@media (max-width: 650px) {
+    .page-produit {
+        padding: 15px;
+    }
+
+    .page-header {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .statistiques {
+        grid-template-columns: 1fr;
+    }
+
+    .grille-formulaire {
+        grid-template-columns: 1fr;
+        gap: 0;
+    }
+
+    .champ-complet {
+        grid-column: auto;
+    }
+
+    .section-formulaire {
+        padding: 16px;
+    }
+
+    .apercu-stock {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .actions-formulaire {
+        flex-direction: column-reverse;
+    }
+
+    .actions-formulaire button {
+        width: 100%;
+    }
 }
 </style>
