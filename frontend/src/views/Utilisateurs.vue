@@ -1,80 +1,224 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
+
 import {
-  apiGet,
-  apiPost,
-  apiPut,
-  apiDelete,
-  ApiError
+    apiGet,
+    apiPost,
+    apiPut,
+    apiDelete
 } from '@/utils/scripts/api'
 
+// ======================================================
+// INTERFACES
+// ======================================================
+
 interface Utilisateur {
-  id: number
-  username: string
-  first_name: string
-  last_name: string
-  email: string
-  is_active: boolean
-  is_superuser: boolean
-  is_staff?: boolean
+    idUtilisateur: number
+    nom_utilisateur: string
+    prenom: string
+    nom: string
+    courriel: string
+    est_actif: boolean
+    acces_administration: boolean
+    is_superuser?: boolean
+    roles?: string[]
+}
+
+interface Role {
+    id: number
+    name: string
+    permissions?: number[]
+}
+
+interface Permission {
+    id: number
+    name: string
+    codename: string
+    content_type?: {
+        app_label: string
+        model: string
+    }
 }
 
 interface FormulaireUtilisateur {
-  username: string
-  first_name: string
-  last_name: string
-  email: string
-  password: string
-  is_active: boolean
-  is_staff: boolean
+    nom_utilisateur: string
+    prenom: string
+    nom: string
+    courriel: string
+    password: string
+    est_actif: boolean
+    acces_administration: boolean
 }
 
+interface ReponseDroits {
+    roles?: number[]
+    roles_ids?: number[]
+    permissions?: number[]
+    permissions_ids?: number[]
+}
+
+// ======================================================
+// VARIABLES
+// ======================================================
+
 const utilisateurs = ref<Utilisateur[]>([])
+const rolesDisponibles = ref<Role[]>([])
+const permissionsDisponibles = ref<Permission[]>([])
 
 const recherche = ref('')
-const filtreStatut = ref('tous')
+const filtreStatut = ref('TOUS')
 
 const chargement = ref(false)
+const chargementDroits = ref(false)
 const enregistrement = ref(false)
+const enregistrementDroits = ref(false)
 
 const erreur = ref('')
-const message = ref('')
+const succes = ref('')
 
-const modalOuverte = ref(false)
+const afficherFormulaire = ref(false)
+const afficherDroits = ref(false)
+
 const modeModification = ref(false)
-const utilisateurSelectionne = ref<number | null>(null)
+const utilisateurEnModification = ref<number | null>(null)
+
+const utilisateurSelectionne = ref<Utilisateur | null>(null)
+
+const rolesSelectionnes = ref<number[]>([])
+const permissionsSelectionnees = ref<number[]>([])
 
 const formulaire = ref<FormulaireUtilisateur>({
-  username: '',
-  first_name: '',
-  last_name: '',
-  email: '',
-  password: '',
-  is_active: true,
-  is_staff: false
+    nom_utilisateur: '',
+    prenom: '',
+    nom: '',
+    courriel: '',
+    password: '',
+    est_actif: true,
+    acces_administration: false
 })
 
 // ======================================================
-// CHARGER LES UTILISATEURS
+// UTILITAIRES
 // ======================================================
 
-const chargerUtilisateurs = async () => {
-  chargement.value = true
-  erreur.value = ''
+function extraireListe<T>(reponse: any, cle?: string): T[] {
+    if (Array.isArray(reponse)) return reponse
 
-  try {
-    const resultat = await apiGet<Utilisateur[]>('/users/')
+    if (cle && Array.isArray(reponse?.[cle])) {
+        return reponse[cle]
+    }
 
-    utilisateurs.value = Array.isArray(resultat) ? resultat : []
+    if (Array.isArray(reponse?.results)) {
+        return reponse.results
+    }
 
-  } catch (error) {
-    erreur.value = error instanceof ApiError
-      ? error.message
-      : 'Impossible de charger les utilisateurs.'
-  } finally {
-    chargement.value = false
-  }
+    if (Array.isArray(reponse?.data)) {
+        return reponse.data
+    }
+
+    return []
+}
+
+function obtenirMessageErreur(error: any): string {
+    if (typeof error === 'string') return error
+
+    if (error?.message) return error.message
+
+    if (error?.detail) return error.detail
+
+    if (error && typeof error === 'object') {
+        const premiereCle = Object.keys(error)[0]
+
+        if (premiereCle) {
+            const valeur = error[premiereCle]
+
+            if (Array.isArray(valeur)) {
+                return String(valeur[0])
+            }
+
+            return String(valeur)
+        }
+    }
+
+    return 'Une erreur est survenue.'
+}
+
+function reinitialiserMessages(): void {
+    erreur.value = ''
+    succes.value = ''
+}
+
+function reinitialiserFormulaire(): void {
+    formulaire.value = {
+        nom_utilisateur: '',
+        prenom: '',
+        nom: '',
+        courriel: '',
+        password: '',
+        est_actif: true,
+        acces_administration: false
+    }
+
+    modeModification.value = false
+    utilisateurEnModification.value = null
+}
+
+// ======================================================
+// TRADUCTION DES PERMISSIONS
+// ======================================================
+
+function libellePermission(permission: Permission): string {
+    const actions: Record<string, string> = {
+        add: 'Ajouter',
+        view: 'Consulter',
+        change: 'Modifier',
+        delete: 'Supprimer'
+    }
+
+    const modeles: Record<string, string> = {
+        utilisateur: 'un utilisateur',
+        user: 'un utilisateur',
+        client: 'un client',
+        categorieproduit: 'une catégorie de produit',
+        produit: 'un produit',
+        detailproduit: 'un tarif de produit',
+        contrat: 'un contrat',
+        versement: 'un versement',
+        livraison: 'une livraison',
+        stock: 'le stock',
+        profilutilisateur: 'un profil utilisateur',
+        group: 'un rôle',
+        permission: 'une permission',
+        logentry: 'un historique'
+    }
+
+    const parties = permission.codename.split('_')
+
+    const action = parties[0]
+    const modele = parties.slice(1).join('_')
+
+    const actionFrancaise = actions[action]
+    const modeleFrancais = modeles[modele]
+
+    if (actionFrancaise && modeleFrancais) {
+        return `${actionFrancaise} ${modeleFrancais}`
+    }
+
+    return permission.name || 'Autorisation supplémentaire'
+}
+
+function descriptionPermission(permission: Permission): string {
+    const descriptions: Record<string, string> = {
+        add: 'Autorise la création.',
+        view: 'Autorise la consultation.',
+        change: 'Autorise la modification.',
+        delete: 'Autorise la suppression.'
+    }
+
+    const action = permission.codename.split('_')[0]
+
+    return descriptions[action] || 'Autorisation complémentaire.'
 }
 
 // ======================================================
@@ -84,1081 +228,1608 @@ const chargerUtilisateurs = async () => {
 const totalUtilisateurs = computed(() => utilisateurs.value.length)
 
 const utilisateursActifs = computed(() =>
-  utilisateurs.value.filter(user => user.is_active).length
+    utilisateurs.value.filter(u => u.est_actif).length
 )
 
 const utilisateursInactifs = computed(() =>
-  utilisateurs.value.filter(user => !user.is_active).length
+    utilisateurs.value.filter(u => !u.est_actif).length
 )
 
 const administrateurs = computed(() =>
-  utilisateurs.value.filter(user =>
-    user.is_superuser || user.is_staff
-  ).length
+    utilisateurs.value.filter(u =>
+        u.acces_administration || u.is_superuser
+    ).length
 )
 
 // ======================================================
-// RECHERCHE ET FILTRAGE
+// RECHERCHE ET FILTRES
 // ======================================================
 
 const utilisateursFiltres = computed(() => {
-  const terme = recherche.value.toLowerCase().trim()
+    let resultat = [...utilisateurs.value]
 
-  return utilisateurs.value.filter(user => {
-    const nomComplet = `${user.first_name} ${user.last_name}`.toLowerCase()
+    const terme = recherche.value.trim().toLowerCase()
 
-    const correspondRecherche =
-      !terme ||
-      user.username.toLowerCase().includes(terme) ||
-      user.email.toLowerCase().includes(terme) ||
-      nomComplet.includes(terme)
+    if (terme) {
+        resultat = resultat.filter(u =>
+            `${u.nom_utilisateur} ${u.prenom} ${u.nom} ${u.courriel}`
+                .toLowerCase()
+                .includes(terme)
+        )
+    }
 
-    const correspondStatut =
-      filtreStatut.value === 'tous' ||
-      (filtreStatut.value === 'actif' && user.is_active) ||
-      (filtreStatut.value === 'inactif' && !user.is_active) ||
-      (filtreStatut.value === 'admin' &&
-        (user.is_staff || user.is_superuser))
+    if (filtreStatut.value === 'ACTIF') {
+        resultat = resultat.filter(u => u.est_actif)
+    }
 
-    return correspondRecherche && correspondStatut
-  })
+    if (filtreStatut.value === 'INACTIF') {
+        resultat = resultat.filter(u => !u.est_actif)
+    }
+
+    if (filtreStatut.value === 'ADMIN') {
+        resultat = resultat.filter(u =>
+            u.acces_administration || u.is_superuser
+        )
+    }
+
+    return resultat
 })
+
+// ======================================================
+// CHARGEMENT DES UTILISATEURS
+// ======================================================
+
+async function chargerUtilisateurs(): Promise<void> {
+    chargement.value = true
+    erreur.value = ''
+
+    try {
+        const reponse = await apiGet<any>('/users/')
+
+        utilisateurs.value = extraireListe<Utilisateur>(
+            reponse,
+            'utilisateurs'
+        )
+    } catch (error: any) {
+        erreur.value = obtenirMessageErreur(error)
+    } finally {
+        chargement.value = false
+    }
+}
+
+// ======================================================
+// CHARGEMENT DES ROLES
+// ======================================================
+
+async function chargerRoles(): Promise<void> {
+    try {
+        const reponse = await apiGet<any>('/roles/')
+
+        rolesDisponibles.value = extraireListe<Role>(
+            reponse,
+            'roles'
+        )
+    } catch (error) {
+        console.error('Erreur chargement des rôles :', error)
+    }
+}
+
+// ======================================================
+// CHARGEMENT DES PERMISSIONS
+// ======================================================
+
+async function chargerPermissions(): Promise<void> {
+    try {
+        const reponse = await apiGet<any>('/permissions/')
+
+        permissionsDisponibles.value = extraireListe<Permission>(
+            reponse,
+            'permissions'
+        )
+    } catch (error) {
+        console.error('Erreur chargement des permissions :', error)
+    }
+}
 
 // ======================================================
 // OUVRIR LE FORMULAIRE D'AJOUT
 // ======================================================
 
-const ouvrirAjout = () => {
-  modeModification.value = false
-  utilisateurSelectionne.value = null
+function ouvrirAjout(): void {
+    reinitialiserMessages()
+    reinitialiserFormulaire()
 
-  formulaire.value = {
-    username: '',
-    first_name: '',
-    last_name: '',
-    email: '',
-    password: '',
-    is_active: true,
-    is_staff: false
-  }
-
-  erreur.value = ''
-  modalOuverte.value = true
+    afficherFormulaire.value = true
 }
 
 // ======================================================
 // OUVRIR LE FORMULAIRE DE MODIFICATION
 // ======================================================
 
-const ouvrirModification = (user: Utilisateur) => {
-  modeModification.value = true
-  utilisateurSelectionne.value = user.id
+function modifierUtilisateur(utilisateur: Utilisateur): void {
+    reinitialiserMessages()
 
-  formulaire.value = {
-    username: user.username,
-    first_name: user.first_name,
-    last_name: user.last_name,
-    email: user.email,
-    password: '',
-    is_active: user.is_active,
-    is_staff: user.is_staff ?? false
-  }
+    modeModification.value = true
+    utilisateurEnModification.value = utilisateur.idUtilisateur
 
-  erreur.value = ''
-  modalOuverte.value = true
+    formulaire.value = {
+        nom_utilisateur: utilisateur.nom_utilisateur,
+        prenom: utilisateur.prenom,
+        nom: utilisateur.nom,
+        courriel: utilisateur.courriel,
+        password: '',
+        est_actif: utilisateur.est_actif,
+        acces_administration: utilisateur.acces_administration
+    }
+
+    afficherFormulaire.value = true
 }
 
 // ======================================================
 // FERMER LE FORMULAIRE
 // ======================================================
 
-const fermerModal = () => {
-  modalOuverte.value = false
-  erreur.value = ''
+function fermerFormulaire(): void {
+    afficherFormulaire.value = false
+    reinitialiserFormulaire()
+    reinitialiserMessages()
 }
 
 // ======================================================
 // ENREGISTRER UN UTILISATEUR
 // ======================================================
 
-const enregistrerUtilisateur = async () => {
-  erreur.value = ''
+async function enregistrerUtilisateur(): Promise<void> {
+    reinitialiserMessages()
 
-  if (!formulaire.value.username.trim()) {
-    erreur.value = 'Le nom d’utilisateur est obligatoire.'
-    return
-  }
-
-  if (!formulaire.value.email.trim()) {
-    erreur.value = 'L’adresse email est obligatoire.'
-    return
-  }
-
-  if (!modeModification.value && !formulaire.value.password.trim()) {
-    erreur.value = 'Le mot de passe est obligatoire.'
-    return
-  }
-
-  enregistrement.value = true
-
-  try {
-    const donnees: Record<string, unknown> = {
-      username: formulaire.value.username.trim(),
-      first_name: formulaire.value.first_name.trim(),
-      last_name: formulaire.value.last_name.trim(),
-      email: formulaire.value.email.trim(),
-      is_active: formulaire.value.is_active,
-      is_staff: formulaire.value.is_staff
+    if (!formulaire.value.nom_utilisateur.trim()) {
+        erreur.value = "Le nom d'utilisateur est obligatoire."
+        return
     }
 
-    if (formulaire.value.password.trim()) {
-      donnees.password = formulaire.value.password
+    if (!formulaire.value.prenom.trim()) {
+        erreur.value = 'Le prénom est obligatoire.'
+        return
     }
 
-    if (modeModification.value && utilisateurSelectionne.value !== null) {
-      await apiPut(
-        `/modifier_utilisateur/${utilisateurSelectionne.value}/`,
-        donnees
-      )
-
-      afficherMessage('Utilisateur modifié avec succès.')
-
-    } else {
-      await apiPost('/ajouter_utilisateur/', donnees)
-
-      afficherMessage('Utilisateur ajouté avec succès.')
+    if (!formulaire.value.nom.trim()) {
+        erreur.value = 'Le nom est obligatoire.'
+        return
     }
 
-    fermerModal()
-    await chargerUtilisateurs()
+    if (!formulaire.value.courriel.trim()) {
+        erreur.value = "L'adresse e-mail est obligatoire."
+        return
+    }
 
-  } catch (error) {
-    erreur.value = error instanceof ApiError
-      ? error.message
-      : 'Une erreur est survenue pendant l’enregistrement.'
-  } finally {
-    enregistrement.value = false
-  }
+    if (!modeModification.value && !formulaire.value.password.trim()) {
+        erreur.value = 'Le mot de passe est obligatoire.'
+        return
+    }
+
+    enregistrement.value = true
+
+    try {
+        const donnees: any = {
+            nom_utilisateur: formulaire.value.nom_utilisateur.trim(),
+            prenom: formulaire.value.prenom.trim(),
+            nom: formulaire.value.nom.trim(),
+            courriel: formulaire.value.courriel.trim(),
+            est_actif: formulaire.value.est_actif,
+            acces_administration: formulaire.value.acces_administration
+        }
+
+        if (formulaire.value.password.trim()) {
+            donnees.password = formulaire.value.password
+        }
+
+        if (modeModification.value && utilisateurEnModification.value) {
+            await apiPut(
+                `/modifier_utilisateur/${utilisateurEnModification.value}/`,
+                donnees
+            )
+
+            succes.value = 'Utilisateur modifié avec succès.'
+        } else {
+            await apiPost('/ajouter_utilisateur/', donnees)
+
+            succes.value = 'Utilisateur ajouté avec succès.'
+        }
+
+        fermerFormulaire()
+
+        await chargerUtilisateurs()
+
+    } catch (error: any) {
+        erreur.value = obtenirMessageErreur(error)
+    } finally {
+        enregistrement.value = false
+    }
+}
+
+// ======================================================
+// ACTIVER / DESACTIVER UN UTILISATEUR
+// ======================================================
+
+async function changerStatut(utilisateur: Utilisateur): Promise<void> {
+    reinitialiserMessages()
+
+    const nouveauStatut = !utilisateur.est_actif
+
+    const confirmation = window.confirm(
+        nouveauStatut
+            ? `Voulez-vous activer le compte de ${utilisateur.prenom} ${utilisateur.nom} ?`
+            : `Voulez-vous désactiver le compte de ${utilisateur.prenom} ${utilisateur.nom} ?`
+    )
+
+    if (!confirmation) return
+
+    try {
+        await apiPut(
+            `/modifier_utilisateur/${utilisateur.idUtilisateur}/`,
+            {
+                est_actif: nouveauStatut
+            }
+        )
+
+        succes.value = nouveauStatut
+            ? 'Compte activé avec succès.'
+            : 'Compte désactivé avec succès.'
+
+        await chargerUtilisateurs()
+
+    } catch (error: any) {
+        erreur.value = obtenirMessageErreur(error)
+    }
 }
 
 // ======================================================
 // SUPPRIMER UN UTILISATEUR
 // ======================================================
 
-const supprimerUtilisateur = async (user: Utilisateur) => {
-  const confirmation = window.confirm(
-    `Voulez-vous vraiment supprimer le compte de ${user.username} ?`
-  )
+async function supprimerUtilisateur(utilisateur: Utilisateur): Promise<void> {
+    reinitialiserMessages()
 
-  if (!confirmation) return
-
-  erreur.value = ''
-
-  try {
-    await apiDelete(`/supprimer_utilisateur/${user.id}/`)
-
-    afficherMessage('Utilisateur supprimé avec succès.')
-
-    await chargerUtilisateurs()
-
-  } catch (error) {
-    erreur.value = error instanceof ApiError
-      ? error.message
-      : 'Impossible de supprimer cet utilisateur.'
-  }
-}
-
-// ======================================================
-// ACTIVER / DÉSACTIVER UN UTILISATEUR
-// ======================================================
-
-const changerStatut = async (user: Utilisateur) => {
-  try {
-    await apiPut(`/modifier_utilisateur/${user.id}/`, {
-      is_active: !user.is_active
-    })
-
-    afficherMessage(
-      user.is_active
-        ? 'Compte désactivé avec succès.'
-        : 'Compte activé avec succès.'
+    const confirmation = window.confirm(
+        `Voulez-vous vraiment supprimer l'utilisateur ${utilisateur.nom_utilisateur} ?`
     )
 
-    await chargerUtilisateurs()
+    if (!confirmation) return
 
-  } catch (error) {
-    erreur.value = error instanceof ApiError
-      ? error.message
-      : 'Impossible de modifier le statut du compte.'
-  }
+    try {
+        await apiDelete(
+            `/supprimer_utilisateur/${utilisateur.idUtilisateur}/`
+        )
+
+        succes.value = 'Utilisateur supprimé avec succès.'
+
+        await chargerUtilisateurs()
+
+    } catch (error: any) {
+        erreur.value = obtenirMessageErreur(error)
+    }
 }
 
 // ======================================================
-// MESSAGE TEMPORAIRE
+// OUVRIR LA GESTION DES DROITS
 // ======================================================
 
-let messageTimeout: ReturnType<typeof setTimeout> | undefined
+async function ouvrirGestionDroits(
+    utilisateur: Utilisateur
+): Promise<void> {
+    reinitialiserMessages()
 
-const afficherMessage = (texte: string) => {
-  message.value = texte
+    utilisateurSelectionne.value = utilisateur
 
-  if (messageTimeout) {
-    clearTimeout(messageTimeout)
-  }
+    rolesSelectionnes.value = []
+    permissionsSelectionnees.value = []
 
-  messageTimeout = setTimeout(() => {
-    message.value = ''
-  }, 3000)
+    afficherDroits.value = true
+    chargementDroits.value = true
+
+    try {
+        const reponse = await apiGet<ReponseDroits>(
+            `/droits_utilisateur/${utilisateur.idUtilisateur}/`
+        )
+
+        rolesSelectionnes.value =
+            reponse.roles_ids ??
+            reponse.roles ??
+            []
+
+        permissionsSelectionnees.value =
+            reponse.permissions_ids ??
+            reponse.permissions ??
+            []
+
+    } catch (error: any) {
+        erreur.value = obtenirMessageErreur(error)
+    } finally {
+        chargementDroits.value = false
+    }
 }
 
 // ======================================================
-// OUTILS D'AFFICHAGE
+// ENREGISTRER LES DROITS
 // ======================================================
 
-const nomComplet = (user: Utilisateur) => {
-  return `${user.first_name} ${user.last_name}`.trim() || user.username
+async function enregistrerDroits(): Promise<void> {
+    if (!utilisateurSelectionne.value) return
+
+    reinitialiserMessages()
+
+    enregistrementDroits.value = true
+
+    try {
+        await apiPost(
+            `/droits_utilisateur/${utilisateurSelectionne.value.idUtilisateur}/`,
+            {
+                roles_ids: rolesSelectionnes.value,
+                permission_ids: permissionsSelectionnees.value
+            }
+        )
+
+        afficherDroits.value = false
+
+        succes.value =
+            'Les rôles et permissions ont été attribués avec succès.'
+
+        await chargerUtilisateurs()
+
+    } catch (error: any) {
+        erreur.value = obtenirMessageErreur(error)
+    } finally {
+        enregistrementDroits.value = false
+    }
 }
 
-const roleUtilisateur = (user: Utilisateur) => {
-  if (user.is_superuser) return 'Super administrateur'
-  if (user.is_staff) return 'Administrateur'
-  return 'Utilisateur'
+// ======================================================
+// FERMER LA GESTION DES DROITS
+// ======================================================
+
+function fermerGestionDroits(): void {
+    afficherDroits.value = false
+    utilisateurSelectionne.value = null
+
+    rolesSelectionnes.value = []
+    permissionsSelectionnees.value = []
 }
 
-onMounted(() => {
-  chargerUtilisateurs()
+// ======================================================
+// AFFICHER LE NOM DES ROLES
+// ======================================================
+
+function obtenirNomsRoles(ids: number[]): string[] {
+    return ids
+        .map(id => rolesDisponibles.value.find(role => role.id === id)?.name)
+        .filter((nom): nom is string => Boolean(nom))
+}
+
+// ======================================================
+// INITIALISATION
+// ======================================================
+
+onMounted(async () => {
+    await Promise.all([
+        chargerUtilisateurs(),
+        chargerRoles(),
+        chargerPermissions()
+    ])
 })
 </script>
 
 <template>
-  <main class="content">
+    <div class="page-utilisateurs">
 
-    <!-- EN-TÊTE -->
-    <header class="page-header">
-      <div>
-        <h1>Gestion des utilisateurs</h1>
-        <p>Gérez les comptes, les accès et les autorisations.</p>
-      </div>
+        <div class="entete-page">
+            <div>
+                <h1>Gestion des utilisateurs</h1>
+                <p>
+                    Gérez les comptes, les rôles et les permissions
+                    des utilisateurs du système CNRA.
+                </p>
+            </div>
 
-      <button class="btn-primary" @click="ouvrirAjout">
-        ＋ Ajouter un utilisateur
-      </button>
-    </header>
-
-    <!-- MESSAGES -->
-    <div v-if="message" class="message-success">
-      ✓ {{ message }}
-    </div>
-
-    <div v-if="erreur && !modalOuverte" class="message-error">
-      {{ erreur }}
-    </div>
-
-    <!-- STATISTIQUES -->
-    <section class="stats-grid">
-
-      <article class="stat-card">
-        <div class="stat-icon purple">👥</div>
-        <div>
-          <p>Total utilisateurs</p>
-          <h2>{{ totalUtilisateurs }}</h2>
-        </div>
-      </article>
-
-      <article class="stat-card">
-        <div class="stat-icon green">✓</div>
-        <div>
-          <p>Comptes actifs</p>
-          <h2>{{ utilisateursActifs }}</h2>
-        </div>
-      </article>
-
-      <article class="stat-card">
-        <div class="stat-icon orange">◷</div>
-        <div>
-          <p>Comptes inactifs</p>
-          <h2>{{ utilisateursInactifs }}</h2>
-        </div>
-      </article>
-
-      <article class="stat-card">
-        <div class="stat-icon blue">♙</div>
-        <div>
-          <p>Administrateurs</p>
-          <h2>{{ administrateurs }}</h2>
-        </div>
-      </article>
-
-    </section>
-
-    <!-- LISTE DES UTILISATEURS -->
-    <section class="user-section">
-
-      <div class="section-header">
-        <div>
-          <h2>Liste des utilisateurs</h2>
-          <p>Consultez et gérez tous les comptes enregistrés.</p>
+            <button class="btn-ajouter" type="button" @click="ouvrirAjout">
+                <span>＋</span>
+                Nouvel utilisateur
+            </button>
         </div>
 
-        <button class="btn-refresh" @click="chargerUtilisateurs">
-          ↻ Actualiser
-        </button>
-      </div>
-
-      <!-- FILTRES -->
-      <div class="filters">
-
-        <div class="search-box">
-          <span>⌕</span>
-          <input
-            v-model="recherche"
-            type="text"
-            placeholder="Rechercher par nom, email ou identifiant..."
-          />
-        </div>
-
-        <select v-model="filtreStatut">
-          <option value="tous">Tous les utilisateurs</option>
-          <option value="actif">Comptes actifs</option>
-          <option value="inactif">Comptes inactifs</option>
-          <option value="admin">Administrateurs</option>
-        </select>
-
-      </div>
-
-      <!-- CHARGEMENT -->
-      <div v-if="chargement" class="empty-state">
-        Chargement des utilisateurs...
-      </div>
-
-      <!-- AUCUN UTILISATEUR -->
-      <div v-else-if="utilisateursFiltres.length === 0" class="empty-state">
-        Aucun utilisateur trouvé.
-      </div>
-
-      <!-- TABLEAU -->
-      <div v-else class="table-container">
-
-        <table>
-          <thead>
-            <tr>
-              <th>Utilisateur</th>
-              <th>Nom complet</th>
-              <th>Email</th>
-              <th>Rôle</th>
-              <th>Statut</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-
-          <tbody>
-            <tr
-              v-for="user in utilisateursFiltres"
-              :key="user.id"
-            >
-
-              <td>
-                <div class="user-identity">
-                  <div class="avatar">
-                    {{ user.username.charAt(0).toUpperCase() }}
-                  </div>
-
-                  <div>
-                    <strong>{{ user.username }}</strong>
-                    <small>ID : {{ user.id }}</small>
-                  </div>
-                </div>
-              </td>
-
-              <td>{{ nomComplet(user) }}</td>
-
-              <td>{{ user.email || 'Non renseigné' }}</td>
-
-              <td>
-                <span
-                  class="role-badge"
-                  :class="user.is_superuser ? 'superadmin' : user.is_staff ? 'admin' : 'user'"
-                >
-                  {{ roleUtilisateur(user) }}
-                </span>
-              </td>
-
-              <td>
-                <span
-                  class="status-badge"
-                  :class="user.is_active ? 'active' : 'inactive'"
-                >
-                  {{ user.is_active ? 'Actif' : 'Inactif' }}
-                </span>
-              </td>
-
-              <td>
-                <div class="actions">
-
-                  <button
-                    class="btn-edit"
-                    title="Modifier"
-                    @click="ouvrirModification(user)"
-                  >
-                    ✎
-                  </button>
-
-                  <button
-                    class="btn-status"
-                    :title="user.is_active ? 'Désactiver' : 'Activer'"
-                    @click="changerStatut(user)"
-                  >
-                    {{ user.is_active ? '⊘' : '✓' }}
-                  </button>
-
-                  <button
-                    class="btn-delete"
-                    title="Supprimer"
-                    @click="supprimerUtilisateur(user)"
-                  >
-                    🗑
-                  </button>
-
-                </div>
-              </td>
-
-            </tr>
-          </tbody>
-        </table>
-
-      </div>
-
-      <footer class="table-footer">
-        {{ utilisateursFiltres.length }} utilisateur(s) affiché(s)
-      </footer>
-
-    </section>
-
-    <!-- MODAL AJOUT / MODIFICATION -->
-    <div
-      v-if="modalOuverte"
-      class="modal-overlay"
-      @click.self="fermerModal"
-    >
-
-      <div class="modal">
-
-        <div class="modal-header">
-          <div>
-            <h2>
-              {{ modeModification ? 'Modifier un utilisateur' : 'Nouvel utilisateur' }}
-            </h2>
-
-            <p>
-              {{ modeModification
-                ? 'Modifiez les informations du compte.'
-                : 'Remplissez les informations pour créer un compte.' }}
-            </p>
-          </div>
-
-          <button class="btn-close" @click="fermerModal">
-            ×
-          </button>
-        </div>
-
-        <form @submit.prevent="enregistrerUtilisateur">
-
-          <div v-if="erreur" class="message-error">
+        <div v-if="erreur" class="message message-erreur">
             {{ erreur }}
-          </div>
+            <button type="button" @click="erreur = ''">×</button>
+        </div>
 
-          <div class="form-grid">
+        <div v-if="succes" class="message message-succes">
+            {{ succes }}
+            <button type="button" @click="succes = ''">×</button>
+        </div>
 
-            <div class="form-group">
-              <label>Nom d'utilisateur *</label>
-              <input
-                v-model="formulaire.username"
-                type="text"
-                placeholder="Ex : stephane"
-                required
-              />
+        <div class="statistiques">
+
+            <div class="stat-card">
+                <div class="stat-icon vert">♙</div>
+                <div>
+                    <span>Total utilisateurs</span>
+                    <strong>{{ totalUtilisateurs }}</strong>
+                </div>
             </div>
 
-            <div class="form-group">
-              <label>Email *</label>
-              <input
-                v-model="formulaire.email"
-                type="email"
-                placeholder="Ex : utilisateur@gmail.com"
-                required
-              />
+            <div class="stat-card">
+                <div class="stat-icon vert">✓</div>
+                <div>
+                    <span>Comptes actifs</span>
+                    <strong>{{ utilisateursActifs }}</strong>
+                </div>
             </div>
 
-            <div class="form-group">
-              <label>Prénom</label>
-              <input
-                v-model="formulaire.first_name"
-                type="text"
-                placeholder="Prénom"
-              />
+            <div class="stat-card">
+                <div class="stat-icon orange">!</div>
+                <div>
+                    <span>Comptes inactifs</span>
+                    <strong>{{ utilisateursInactifs }}</strong>
+                </div>
             </div>
 
-            <div class="form-group">
-              <label>Nom</label>
-              <input
-                v-model="formulaire.last_name"
-                type="text"
-                placeholder="Nom"
-              />
+            <div class="stat-card">
+                <div class="stat-icon bleu">♜</div>
+                <div>
+                    <span>Administrateurs</span>
+                    <strong>{{ administrateurs }}</strong>
+                </div>
             </div>
 
-            <div class="form-group full-width">
-              <label>
-                Mot de passe
-                {{ modeModification ? '(laisser vide pour conserver l’ancien)' : '*' }}
-              </label>
+        </div>
 
-              <input
-                v-model="formulaire.password"
-                type="password"
-                :required="!modeModification"
-                placeholder="Mot de passe"
-                minlength="8"
-              />
-            </div>
+        <div class="zone-filtres">
 
-            <div class="form-group full-width">
-              <label>Type de compte</label>
-
-              <select v-model="formulaire.is_staff">
-                <option :value="false">Utilisateur simple</option>
-                <option :value="true">Administrateur</option>
-              </select>
-            </div>
-
-            <div class="form-group full-width">
-              <label class="checkbox-label">
+            <div class="champ-recherche">
+                <span>⌕</span>
                 <input
-                  v-model="formulaire.is_active"
-                  type="checkbox"
+                    v-model="recherche"
+                    type="text"
+                    placeholder="Rechercher un utilisateur..."
                 />
-                Compte actif
-              </label>
             </div>
 
-          </div>
-
-          <div class="modal-actions">
-
-            <button
-              type="button"
-              class="btn-cancel"
-              @click="fermerModal"
-            >
-              Annuler
-            </button>
+            <select v-model="filtreStatut">
+                <option value="TOUS">Tous les utilisateurs</option>
+                <option value="ACTIF">Comptes actifs</option>
+                <option value="INACTIF">Comptes inactifs</option>
+                <option value="ADMIN">Administrateurs</option>
+            </select>
 
             <button
-              type="submit"
-              class="btn-primary"
-              :disabled="enregistrement"
+                type="button"
+                class="btn-actualiser"
+                @click="chargerUtilisateurs"
             >
-              {{
-                enregistrement
-                  ? 'Enregistrement...'
-                  : modeModification
-                    ? 'Enregistrer les modifications'
-                    : 'Créer le compte'
-              }}
+                ↻ Actualiser
             </button>
 
-          </div>
+        </div>
 
-        </form>
+        <div class="tableau-conteneur">
 
-      </div>
+            <div v-if="chargement" class="chargement">
+                Chargement des utilisateurs...
+            </div>
+
+            <table v-else>
+                <thead>
+                    <tr>
+                        <th>Utilisateur</th>
+                        <th>Nom d'utilisateur</th>
+                        <th>Adresse e-mail</th>
+                        <th>Administration</th>
+                        <th>Statut</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    <tr
+                        v-for="utilisateur in utilisateursFiltres"
+                        :key="utilisateur.idUtilisateur"
+                    >
+                        <td>
+                            <div class="identite-utilisateur">
+                                <div class="avatar">
+                                    {{ (utilisateur.prenom || '?').charAt(0).toUpperCase() }}
+                                </div>
+
+                                <div>
+                                    <strong>
+                                        {{ utilisateur.prenom }}
+                                        {{ utilisateur.nom }}
+                                    </strong>
+                                    <small>
+                                        ID : {{ utilisateur.idUtilisateur }}
+                                    </small>
+                                </div>
+                            </div>
+                        </td>
+
+                        <td>{{ utilisateur.nom_utilisateur }}</td>
+                        <td>{{ utilisateur.courriel }}</td>
+
+                        <td>
+                            <span
+                                v-if="utilisateur.is_superuser"
+                                class="badge badge-super"
+                            >
+                                Super administrateur
+                            </span>
+
+                            <span
+                                v-else-if="utilisateur.acces_administration"
+                                class="badge badge-admin"
+                            >
+                                Administrateur
+                            </span>
+
+                            <span v-else class="badge badge-normal">
+                                Utilisateur
+                            </span>
+                        </td>
+
+                        <td>
+                            <span
+                                :class="utilisateur.est_actif
+                                    ? 'badge badge-actif'
+                                    : 'badge badge-inactif'"
+                            >
+                                {{ utilisateur.est_actif ? 'Actif' : 'Inactif' }}
+                            </span>
+                        </td>
+
+                        <td>
+                            <div class="actions">
+                                <button
+                                    type="button"
+                                    class="action-droits"
+                                    title="Gérer les rôles et permissions"
+                                    @click="ouvrirGestionDroits(utilisateur)"
+                                >
+                                    Droits
+                                </button>
+
+                                <button
+                                    type="button"
+                                    class="action-modifier"
+                                    title="Modifier"
+                                    @click="modifierUtilisateur(utilisateur)"
+                                >
+                                    ✎
+                                </button>
+
+                                <button
+                                    type="button"
+                                    :class="utilisateur.est_actif
+                                        ? 'action-desactiver'
+                                        : 'action-activer'"
+                                    :title="utilisateur.est_actif
+                                        ? 'Désactiver'
+                                        : 'Activer'"
+                                    @click="changerStatut(utilisateur)"
+                                >
+                                    {{ utilisateur.est_actif ? '⏻' : '✓' }}
+                                </button>
+
+                                <button
+                                    type="button"
+                                    class="action-supprimer"
+                                    title="Supprimer"
+                                    @click="supprimerUtilisateur(utilisateur)"
+                                >
+                                    ×
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+
+                    <tr v-if="utilisateursFiltres.length === 0">
+                        <td colspan="6" class="aucun-resultat">
+                            Aucun utilisateur trouvé.
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- MODALE AJOUT / MODIFICATION -->
+
+        <div
+            v-if="afficherFormulaire"
+            class="modal-overlay"
+            @click.self="fermerFormulaire"
+        >
+            <div class="modal-contenu">
+
+                <div class="modal-entete">
+                    <div>
+                        <h2>
+                            {{ modeModification
+                                ? 'Modifier un utilisateur'
+                                : 'Ajouter un utilisateur'
+                            }}
+                        </h2>
+                        <p>Renseignez les informations du compte.</p>
+                    </div>
+
+                    <button
+                        type="button"
+                        class="btn-fermer"
+                        @click="fermerFormulaire"
+                    >
+                        ×
+                    </button>
+                </div>
+
+                <form @submit.prevent="enregistrerUtilisateur">
+                    <div class="form-grid">
+
+                        <div class="form-group">
+                            <label>Nom d'utilisateur *</label>
+                            <input
+                                v-model="formulaire.nom_utilisateur"
+                                type="text"
+                                required
+                                placeholder="Ex : jean"
+                            />
+                        </div>
+
+                        <div class="form-group">
+                            <label>Prénom *</label>
+                            <input
+                                v-model="formulaire.prenom"
+                                type="text"
+                                required
+                                placeholder="Prénom"
+                            />
+                        </div>
+
+                        <div class="form-group">
+                            <label>Nom *</label>
+                            <input
+                                v-model="formulaire.nom"
+                                type="text"
+                                required
+                                placeholder="Nom"
+                            />
+                        </div>
+
+                        <div class="form-group">
+                            <label>Adresse e-mail *</label>
+                            <input
+                                v-model="formulaire.courriel"
+                                type="email"
+                                required
+                                placeholder="exemple@cnra.ci"
+                            />
+                        </div>
+
+                        <div class="form-group full-width">
+                            <label>
+                                Mot de passe
+                                {{ modeModification ? '(facultatif)' : '*' }}
+                            </label>
+
+                            <input
+                                v-model="formulaire.password"
+                                type="password"
+                                :required="!modeModification"
+                                autocomplete="new-password"
+                                :placeholder="modeModification
+                                    ? 'Laisser vide pour conserver le mot de passe'
+                                    : 'Mot de passe'"
+                            />
+                        </div>
+
+                        <div class="form-group full-width">
+                            <label class="case-option">
+                                <input
+                                    v-model="formulaire.est_actif"
+                                    type="checkbox"
+                                />
+                                <span>Compte actif</span>
+                            </label>
+
+                            <label class="case-option">
+                                <input
+                                    v-model="formulaire.acces_administration"
+                                    type="checkbox"
+                                />
+                                <span>
+                                    Accès à l'administration des utilisateurs
+                                    et des rôles
+                                </span>
+                            </label>
+                        </div>
+
+                    </div>
+
+                    <div class="modal-pied">
+                        <button
+                            type="button"
+                            class="btn-annuler"
+                            @click="fermerFormulaire"
+                        >
+                            Annuler
+                        </button>
+
+                        <button
+                            type="submit"
+                            class="btn-enregistrer"
+                            :disabled="enregistrement"
+                        >
+                            {{
+                                enregistrement
+                                    ? 'Enregistrement...'
+                                    : modeModification
+                                        ? 'Enregistrer les modifications'
+                                        : 'Créer le compte'
+                            }}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- MODALE GESTION DES ROLES ET PERMISSIONS -->
+
+        <div
+            v-if="afficherDroits"
+            class="modal-overlay"
+            @click.self="fermerGestionDroits"
+        >
+            <div class="modal-contenu modal-droits">
+
+                <div class="modal-entete">
+                    <div>
+                        <h2>Gestion des droits</h2>
+
+                        <p v-if="utilisateurSelectionne">
+                            {{ utilisateurSelectionne.prenom }}
+                            {{ utilisateurSelectionne.nom }}
+
+                            <span class="nom-utilisateur">
+                                ({{ utilisateurSelectionne.nom_utilisateur }})
+                            </span>
+                        </p>
+                    </div>
+
+                    <button
+                        type="button"
+                        class="btn-fermer"
+                        @click="fermerGestionDroits"
+                    >
+                        ×
+                    </button>
+                </div>
+
+                <div v-if="chargementDroits" class="chargement">
+                    Chargement des rôles et permissions...
+                </div>
+
+                <div v-else class="contenu-droits">
+
+                    <!-- ROLES -->
+
+                    <section class="section-droits">
+                        <div class="titre-section">
+                            <div>
+                                <h3>Rôles</h3>
+                                <p>
+                                    Sélectionnez un ou plusieurs rôles.
+                                </p>
+                            </div>
+
+                            <span class="compteur">
+                                {{ rolesSelectionnes.length }} sélectionné(s)
+                            </span>
+                        </div>
+
+                        <div
+                            v-if="rolesDisponibles.length === 0"
+                            class="aucun-droit"
+                        >
+                            Aucun rôle disponible.
+                        </div>
+
+                        <div class="grille-droits">
+                            <label
+                                v-for="role in rolesDisponibles"
+                                :key="role.id"
+                                class="droit-item"
+                            >
+                                <input
+                                    v-model="rolesSelectionnes"
+                                    type="checkbox"
+                                    :value="role.id"
+                                />
+
+                                <span class="droit-infos">
+                                    <strong>{{ role.name }}</strong>
+                                    <small>
+                                        {{ role.permissions?.length ?? 0 }}
+                                        permission(s) associée(s)
+                                    </small>
+                                </span>
+                            </label>
+                        </div>
+                    </section>
+
+                    <!-- PERMISSIONS INDIVIDUELLES -->
+
+                    <section class="section-droits">
+                        <div class="titre-section">
+                            <div>
+                                <h3>Permissions individuelles</h3>
+                                <p>
+                                    Ajoutez des autorisations indépendantes
+                                    des rôles attribués.
+                                </p>
+                            </div>
+
+                            <span class="compteur">
+                                {{ permissionsSelectionnees.length }}
+                                sélectionnée(s)
+                            </span>
+                        </div>
+
+                        <div
+                            v-if="permissionsDisponibles.length === 0"
+                            class="aucun-droit"
+                        >
+                            Aucune permission disponible.
+                        </div>
+
+                        <div class="liste-permissions">
+                            <label
+                                v-for="permission in permissionsDisponibles"
+                                :key="permission.id"
+                                class="permission-item"
+                            >
+                                <input
+                                    v-model="permissionsSelectionnees"
+                                    type="checkbox"
+                                    :value="permission.id"
+                                />
+
+                                <span>
+                                    <strong>
+                                        {{ libellePermission(permission) }}
+                                    </strong>
+
+                                    <small>
+                                        {{ descriptionPermission(permission) }}
+                                    </small>
+                                </span>
+                            </label>
+                        </div>
+                    </section>
+
+                </div>
+
+                <div class="modal-pied">
+                    <button
+                        type="button"
+                        class="btn-annuler"
+                        @click="fermerGestionDroits"
+                    >
+                        Annuler
+                    </button>
+
+                    <button
+                        type="button"
+                        class="btn-enregistrer"
+                        :disabled="chargementDroits || enregistrementDroits"
+                        @click="enregistrerDroits"
+                    >
+                        {{
+                            enregistrementDroits
+                                ? 'Enregistrement...'
+                                : 'Enregistrer les droits'
+                        }}
+                    </button>
+                </div>
+
+            </div>
+        </div>
+
     </div>
-
-  </main>
 </template>
 
 <style scoped>
-.content {
-  padding: 25px;
-  background: #f5f7fb;
-  min-height: 100vh;
-  color: #263238;
-  font-family: Arial, sans-serif;
+/* PAGE */
+
+.page-utilisateurs {
+    width: 100%;
+    padding: 20px;
+    color: #26352c;
+    box-sizing: border-box;
 }
 
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 15px;
-  margin-bottom: 25px;
+.entete-page {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    margin-bottom: 25px;
 }
 
-.page-header h1 {
-  margin: 0 0 8px;
-  font-size: 26px;
-  color: #172b4d;
+.entete-page h1 {
+    margin: 0 0 7px;
+    color: #176b3a;
+    font-size: 25px;
 }
 
-.page-header p,
-.section-header p {
-  margin: 0;
-  color: #7b8794;
-  font-size: 14px;
+.entete-page p {
+    margin: 0;
+    color: #78847c;
+    font-size: 14px;
 }
 
-.btn-primary {
-  background: #16a085;
-  color: white;
-  border: none;
-  padding: 12px 18px;
-  border-radius: 7px;
-  cursor: pointer;
-  font-weight: bold;
+button {
+    font-family: inherit;
 }
 
-.btn-primary:hover {
-  background: #11806b;
+/* BOUTONS */
+
+.btn-ajouter {
+    background: #167c45;
+    color: white;
+    border: none;
+    padding: 12px 17px;
+    border-radius: 7px;
+    cursor: pointer;
+    font-weight: 600;
 }
 
-.btn-primary:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
+.btn-ajouter:hover {
+    background: #105d33;
 }
 
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 18px;
-  margin-bottom: 25px;
+.btn-ajouter span {
+    font-size: 18px;
+    margin-right: 6px;
+}
+
+.btn-actualiser {
+    padding: 10px 15px;
+    background: white;
+    border: 1px solid #dce5de;
+    border-radius: 6px;
+    cursor: pointer;
+    color: #376b4a;
+}
+
+/* MESSAGES */
+
+.message {
+    padding: 12px 15px;
+    border-radius: 6px;
+    margin-bottom: 15px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.message button {
+    border: none;
+    background: transparent;
+    font-size: 20px;
+    cursor: pointer;
+}
+
+.message-erreur {
+    background: #fdeaea;
+    color: #a32d2d;
+    border: 1px solid #f5caca;
+}
+
+.message-succes {
+    background: #e7f6eb;
+    color: #176b3a;
+    border: 1px solid #c5e8ce;
+}
+
+/* STATISTIQUES */
+
+.statistiques {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 15px;
+    margin-bottom: 25px;
 }
 
 .stat-card {
-  background: white;
-  padding: 21px;
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  gap: 15px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+    background: white;
+    border: 1px solid #e7eee8;
+    border-radius: 9px;
+    padding: 17px;
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.025);
 }
 
 .stat-icon {
-  width: 46px;
-  height: 46px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 10px;
-  font-size: 21px;
+    width: 42px;
+    height: 42px;
+    border-radius: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    font-weight: bold;
 }
 
-.purple {
-  background: #eee8ff;
-  color: #7952c7;
+.stat-icon.vert {
+    background: #e4f4e9;
+    color: #167c45;
 }
 
-.green {
-  background: #e0f7ed;
-  color: #15966b;
+.stat-icon.orange {
+    background: #fff0dc;
+    color: #d58b20;
 }
 
-.orange {
-  background: #fff0df;
-  color: #d98628;
+.stat-icon.bleu {
+    background: #e7efff;
+    color: #426cb9;
 }
 
-.blue {
-  background: #e3f0ff;
-  color: #2676c9;
+.stat-card span {
+    display: block;
+    font-size: 12px;
+    color: #78847c;
+    margin-bottom: 5px;
 }
 
-.stat-card p {
-  margin: 0 0 8px;
-  color: #7b8794;
-  font-size: 13px;
+.stat-card strong {
+    font-size: 23px;
+    color: #26352c;
 }
 
-.stat-card h2 {
-  margin: 0;
-  font-size: 25px;
-  color: #172b4d;
+/* FILTRES */
+
+.zone-filtres {
+    display: flex;
+    gap: 12px;
+    margin-bottom: 17px;
+    flex-wrap: wrap;
 }
 
-.user-section {
-  background: white;
-  padding: 23px;
-  border-radius: 10px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+.champ-recherche {
+    flex: 1;
+    min-width: 220px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    border: 1px solid #dce5de;
+    background: white;
+    border-radius: 6px;
+    padding: 0 12px;
 }
 
-.section-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 15px;
-  margin-bottom: 22px;
+.champ-recherche span {
+    color: #718078;
+    font-size: 21px;
 }
 
-.section-header h2 {
-  margin: 0 0 7px;
-  font-size: 19px;
+.champ-recherche input {
+    width: 100%;
+    border: none;
+    outline: none;
+    padding: 11px 0;
+    background: transparent;
 }
 
-.btn-refresh {
-  background: #edf7f5;
-  color: #159b7e;
-  border: none;
-  padding: 10px 15px;
-  border-radius: 7px;
-  cursor: pointer;
-  font-weight: bold;
+.zone-filtres select {
+    min-width: 190px;
+    border: 1px solid #dce5de;
+    border-radius: 6px;
+    padding: 10px;
+    background: white;
+    color: #37483c;
 }
 
-.filters {
-  display: flex;
-  gap: 15px;
-  margin-bottom: 20px;
-}
+/* TABLEAU */
 
-.search-box {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  border: 1px solid #dfe4ea;
-  padding: 10px 13px;
-  border-radius: 7px;
-  flex: 1;
-}
-
-.search-box span {
-  color: #8290a0;
-  font-size: 20px;
-}
-
-.search-box input {
-  border: none;
-  outline: none;
-  width: 100%;
-  font-size: 13px;
-}
-
-.filters select {
-  border: 1px solid #dfe4ea;
-  border-radius: 7px;
-  padding: 10px;
-  outline: none;
-  background: white;
-  color: #425466;
-}
-
-.table-container {
-  overflow-x: auto;
+.tableau-conteneur {
+    background: white;
+    border: 1px solid #e7eee8;
+    border-radius: 9px;
+    overflow-x: auto;
 }
 
 table {
-  width: 100%;
-  border-collapse: collapse;
-  min-width: 850px;
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 850px;
 }
 
 thead {
-  background: #f5f7fa;
+    background: #f3f8f4;
 }
 
 th {
-  color: #68778a;
-  font-size: 13px;
-  font-weight: 600;
-  text-align: left;
-  padding: 15px;
+    text-align: left;
+    color: #506157;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 15px 12px;
+    white-space: nowrap;
 }
 
 td {
-  padding: 14px 15px;
-  border-bottom: 1px solid #edf0f4;
-  font-size: 13px;
+    padding: 13px 12px;
+    border-top: 1px solid #edf1ed;
+    font-size: 13px;
+    color: #526158;
 }
 
-.user-identity {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+tbody tr:hover {
+    background: #fafdfb;
+}
+
+.identite-utilisateur {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.identite-utilisateur strong {
+    display: block;
+    color: #293b30;
+    margin-bottom: 4px;
+}
+
+.identite-utilisateur small {
+    color: #929c95;
+    font-size: 11px;
 }
 
 .avatar {
-  width: 37px;
-  height: 37px;
-  border-radius: 50%;
-  background: #e8f1ff;
-  color: #2676c9;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: bold;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: #e1f2e6;
+    color: #167c45;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
 }
 
-.user-identity strong {
-  display: block;
-  color: #25364a;
+.badge {
+    display: inline-block;
+    padding: 5px 9px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
 }
 
-.user-identity small {
-  display: block;
-  margin-top: 4px;
-  color: #8b98a7;
+.badge-actif {
+    background: #e2f5e8;
+    color: #167c45;
 }
 
-.role-badge,
-.status-badge {
-  display: inline-block;
-  padding: 6px 10px;
-  border-radius: 15px;
-  font-size: 11px;
-  font-weight: bold;
-  white-space: nowrap;
+.badge-inactif {
+    background: #fce8e8;
+    color: #b53b3b;
 }
 
-.role-badge.user {
-  background: #edf0f4;
-  color: #596779;
+.badge-admin {
+    background: #e6efff;
+    color: #3e65a9;
 }
 
-.role-badge.admin {
-  background: #e8f1ff;
-  color: #2676c9;
+.badge-super {
+    background: #f0e8ff;
+    color: #7040a7;
 }
 
-.role-badge.superadmin {
-  background: #eee8ff;
-  color: #7952c7;
+.badge-normal {
+    background: #f0f2f0;
+    color: #67736a;
 }
 
-.status-badge.active {
-  background: #e2f7ec;
-  color: #15945d;
-}
-
-.status-badge.inactive {
-  background: #ffe8e8;
-  color: #d32f2f;
-}
+/* ACTIONS */
 
 .actions {
-  display: flex;
-  gap: 7px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
 }
 
 .actions button {
-  border: none;
-  width: 31px;
-  height: 31px;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 15px;
+    border: none;
+    border-radius: 5px;
+    min-width: 30px;
+    height: 30px;
+    cursor: pointer;
+    font-size: 13px;
 }
 
-.btn-edit {
-  background: #e8f1ff;
-  color: #2676c9;
+.action-droits {
+    padding: 0 9px;
+    background: #e5f3e9;
+    color: #167c45;
 }
 
-.btn-status {
-  background: #fff2df;
-  color: #c17a17;
+.action-modifier {
+    background: #eaf0ff;
+    color: #4165a7;
 }
 
-.btn-delete {
-  background: #ffe8e8;
-  color: #d32f2f;
+.action-activer {
+    background: #e3f5e8;
+    color: #167c45;
 }
 
-.table-footer {
-  padding-top: 17px;
-  color: #8290a0;
-  font-size: 13px;
+.action-desactiver {
+    background: #fff1df;
+    color: #bd7a20;
 }
 
-.empty-state {
-  padding: 35px;
-  text-align: center;
-  color: #8290a0;
+.action-supprimer {
+    background: #fde8e8;
+    color: #b73535;
 }
 
-.message-success,
-.message-error {
-  padding: 13px;
-  border-radius: 7px;
-  margin-bottom: 18px;
-  font-size: 14px;
+.aucun-resultat {
+    text-align: center;
+    padding: 35px;
+    color: #87938a;
 }
 
-.message-success {
-  background: #e2f7ec;
-  color: #15945d;
+.chargement {
+    padding: 35px;
+    text-align: center;
+    color: #718078;
 }
 
-.message-error {
-  background: #ffe8e8;
-  color: #d32f2f;
-}
-
-/* MODAL */
+/* MODALES */
 
 .modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(20, 30, 45, 0.55);
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  padding: 20px;
-  z-index: 1000;
-  overflow-y: auto;
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    background: rgba(15, 30, 20, 0.55);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 20px;
 }
 
-.modal {
-  background: white;
-  width: 100%;
-  max-width: 600px;
-  border-radius: 12px;
-  padding: 25px;
-  box-shadow: 0 10px 35px rgba(0, 0, 0, 0.2);
-  margin: auto;
+.modal-contenu {
+    background: white;
+    width: 100%;
+    max-width: 650px;
+    max-height: 90vh;
+    overflow-y: auto;
+    border-radius: 10px;
+    padding: 23px;
+    box-shadow: 0 10px 35px rgba(0, 0, 0, 0.15);
 }
 
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 25px;
+.modal-droits {
+    max-width: 800px;
 }
 
-.modal-header h2 {
-  margin: 0 0 7px;
-  font-size: 21px;
-  color: #172b4d;
+.modal-entete {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 15px;
+    border-bottom: 1px solid #e8eee9;
+    padding-bottom: 16px;
+    margin-bottom: 20px;
 }
 
-.modal-header p {
-  margin: 0;
-  color: #8290a0;
-  font-size: 13px;
+.modal-entete h2 {
+    margin: 0 0 7px;
+    color: #176b3a;
+    font-size: 20px;
 }
 
-.btn-close {
-  background: #f1f3f6;
-  border: none;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  font-size: 22px;
-  cursor: pointer;
-  color: #526171;
+.modal-entete p {
+    margin: 0;
+    color: #78847c;
+    font-size: 13px;
 }
+
+.nom-utilisateur {
+    color: #167c45;
+}
+
+.btn-fermer {
+    background: transparent;
+    border: none;
+    color: #65736a;
+    font-size: 27px;
+    cursor: pointer;
+    line-height: 1;
+}
+
+/* FORMULAIRE */
 
 .form-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 17px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 17px;
 }
 
 .form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
 }
 
-.form-group.full-width {
-  grid-column: 1 / -1;
+.full-width {
+    grid-column: 1 / -1;
 }
 
 .form-group label {
-  font-size: 13px;
-  font-weight: bold;
-  color: #425466;
+    color: #405247;
+    font-size: 13px;
+    font-weight: 600;
 }
 
-.form-group input:not([type="checkbox"]),
-.form-group select {
-  padding: 11px;
-  border: 1px solid #dfe4ea;
-  border-radius: 7px;
-  outline: none;
-  font-size: 13px;
+.form-group input:not([type="checkbox"]) {
+    padding: 11px;
+    border: 1px solid #dce5de;
+    border-radius: 6px;
+    outline: none;
+    width: 100%;
+    box-sizing: border-box;
 }
 
-.form-group input:focus,
-.form-group select:focus {
-  border-color: #16a085;
+.form-group input:focus {
+    border-color: #167c45;
+    box-shadow: 0 0 0 2px rgba(22, 124, 69, 0.08);
 }
 
-.checkbox-label {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  cursor: pointer;
+.case-option {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin-bottom: 10px;
+    cursor: pointer;
+    font-weight: 400 !important;
 }
 
-.modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 25px;
+.case-option input {
+    accent-color: #167c45;
+    width: 16px;
+    height: 16px;
 }
 
-.btn-cancel {
-  padding: 11px 17px;
-  border: 1px solid #dfe4ea;
-  background: white;
-  border-radius: 7px;
-  cursor: pointer;
-  color: #526171;
+/* GESTION DES DROITS */
+
+.contenu-droits {
+    padding: 5px 0;
 }
 
-@media (max-width: 1000px) {
-  .stats-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
+.section-droits {
+    margin-bottom: 25px;
 }
 
-@media (max-width: 650px) {
-  .content {
-    padding: 15px;
-  }
+.titre-section {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 13px;
+}
 
-  .page-header,
-  .section-header {
+.titre-section h3 {
+    color: #176b3a;
+    font-size: 16px;
+    margin: 0 0 5px;
+}
+
+.titre-section p {
+    color: #87938a;
+    font-size: 12px;
+    margin: 0;
+}
+
+.compteur {
+    background: #e8f5eb;
+    color: #167c45;
+    padding: 6px 9px;
+    border-radius: 20px;
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.grille-droits {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+}
+
+.droit-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid #e3ebe5;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: background 0.15s;
+}
+
+.droit-item:hover,
+.permission-item:hover {
+    background: #f5faf6;
+}
+
+.droit-item input,
+.permission-item input {
+    width: 16px;
+    height: 16px;
+    accent-color: #167c45;
+    flex-shrink: 0;
+}
+
+.droit-infos {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.droit-infos strong {
+    color: #34473a;
+    font-size: 13px;
+}
+
+.droit-infos small {
+    color: #8a968d;
+    font-size: 11px;
+}
+
+.liste-permissions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+    max-height: 300px;
+    overflow-y: auto;
+    padding: 2px;
+}
+
+.permission-item {
+    display: flex;
     align-items: flex-start;
+    gap: 9px;
+    padding: 10px;
+    border: 1px solid #e6ece7;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.permission-item span {
+    display: flex;
     flex-direction: column;
-  }
+    gap: 4px;
+}
 
-  .page-header h1 {
-    font-size: 22px;
-  }
+.permission-item strong {
+    font-size: 12px;
+    color: #425448;
+}
 
-  .stats-grid {
-    grid-template-columns: 1fr;
-  }
+.permission-item small {
+    font-size: 10px;
+    color: #8b968e;
+    overflow-wrap: anywhere;
+}
 
-  .filters {
-    flex-direction: column;
-  }
+.aucun-droit {
+    padding: 20px;
+    text-align: center;
+    color: #87938a;
+    background: #f7faf7;
+    border-radius: 6px;
+}
 
-  .user-section {
-    padding: 15px;
-  }
+/* PIED DES MODALES */
 
-  .form-grid {
-    grid-template-columns: 1fr;
-  }
+.modal-pied {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    border-top: 1px solid #e8eee9;
+    margin-top: 22px;
+    padding-top: 17px;
+}
 
-  .form-group.full-width {
-    grid-column: auto;
-  }
+.btn-annuler,
+.btn-enregistrer {
+    border: none;
+    padding: 11px 16px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 13px;
+}
 
-  .modal {
-    padding: 18px;
-  }
+.btn-annuler {
+    background: #edf0ed;
+    color: #536057;
+}
+
+.btn-enregistrer {
+    background: #167c45;
+    color: white;
+}
+
+.btn-enregistrer:hover {
+    background: #105d33;
+}
+
+.btn-enregistrer:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+/* RESPONSIVE */
+
+@media (max-width: 900px) {
+    .statistiques {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 600px) {
+    .page-utilisateurs {
+        padding: 12px;
+    }
+
+    .entete-page {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .statistiques {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .stat-card {
+        padding: 12px;
+    }
+
+    .stat-card strong {
+        font-size: 19px;
+    }
+
+    .form-grid,
+    .grille-droits,
+    .liste-permissions {
+        grid-template-columns: 1fr;
+    }
+
+    .modal-contenu {
+        padding: 16px;
+    }
+
+    .titre-section {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .modal-pied {
+        flex-direction: column-reverse;
+    }
+
+    .modal-pied button {
+        width: 100%;
+    }
 }
 </style>

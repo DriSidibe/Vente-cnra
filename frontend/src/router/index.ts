@@ -32,7 +32,7 @@ const router = createRouter({
         { path: 'clients', name: 'clients', component: () => import('@/views/Clients.vue'), meta: { titre: 'Clients' } },
         { path: 'stock', name: 'stock', component: EnConstruction, meta: { titre: 'Stock' } },
         { path: 'rapports', name: 'rapports', component: EnConstruction, meta: { titre: 'Rapports' } },
-        { path: 'utilisateurs', name: 'utilisateurs', component: EnConstruction, meta: { titre: 'Utilisateurs' } },
+        { path: 'utilisateurs', name: 'utilisateurs', component: () => import('@/views/Utilisateurs.vue'), meta: { titre: 'Utilisateurs' } },
         { path: 'parametres', name: 'parametres', component: EnConstruction, meta: { titre: 'Paramètres' } },
         {path: 'versements', name: 'versements', component: () => import('@/views/Versements.vue'), meta: { titre: 'Versements' } },
         {path: 'livraisons', name: 'livraisons', component: EnConstruction, meta: { titre: 'Livraisons' } },

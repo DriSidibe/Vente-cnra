@@ -588,26 +588,30 @@ class Contrat(models.Model):
             and self.reste_a_livrer == 0
         )
 
-    def clean(self):
-        super().clean()
+    
+def clean(self):
+    super().clean()
 
-        if self.produit_detail_id and self.type_vente:
-            detail = self.produit_detail.detail_produit
+    if self.detail_produit_id and self.type_vente:
+        detail = self.detail_produit
 
-            if self.type_vente == self.TypeVente.LOCAL:
-                tarif = detail.prix_unitaire_local
-            elif self.type_vente == self.TypeVente.EXTERNE:
-                tarif = detail.prix_unitaire_externe
-            else:
-                return
+        if self.type_vente == self.TypeVente.LOCAL:
+            tarif = detail.prix_unitaire_local
 
-            if self.prix_unitaire != tarif:
-                raise ValidationError({
-                    "prix_unitaire": (
-                        "Le prix unitaire ne correspond pas "
-                        "au tarif du produit sélectionné."
-                    )
-                })
+        elif self.type_vente == self.TypeVente.EXTERNE:
+            tarif = detail.prix_unitaire_externe
+
+        else:
+            return
+
+        if self.prix_unitaire != tarif:
+            raise ValidationError({
+                "prix_unitaire": (
+                    "Le prix unitaire ne correspond pas "
+                    "au tarif du produit sélectionné."
+                )
+            })
+
 
     def __str__(self):
         return self.num_contrat

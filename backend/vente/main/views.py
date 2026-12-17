@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from django.contrib.auth import authenticate
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Sum, F
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -49,6 +49,9 @@ from main.serializers.commercial_serializer import (
     LivraisonSerializer,
     StockSerializer,
 )
+
+from django.contrib.auth.models import Group, Permission
+from django.contrib.contenttypes.models import ContentType
 
 
 # ==========================================================
@@ -205,6 +208,12 @@ def moi(request):
 @permission_classes([IsAuthenticated])
 def users(request):
 
+    if not verifier_droit_administration(request.user):
+        return erreur(
+            "Accès réservé à l'administrateur principal.",
+            status.HTTP_403_FORBIDDEN
+        )
+
     utilisateurs = Utilisateur.objects.all()
 
     return Response(
@@ -358,6 +367,13 @@ def mon_profil(request):
 def client(request, id_client):
     client = None
 
+    controle = verifier_permission_action(request, "client")
+
+    if controle is not None:
+        return controle
+
+
+
     if id_client != 0:
         client = Client.objects.get(pk=id_client)
     else:
@@ -493,6 +509,11 @@ def categorie_produit(request, id_categorie_produit):
 def produit(request, id_produit):
     produit = None
 
+    controle = verifier_permission_action(request, "produit")
+
+    if controle is not None:
+        return controle
+
     if id_produit != 0:
         produit = Produit.objects.get(pk=id_produit)
 
@@ -563,7 +584,7 @@ def detail_produit(request, id_detail_produit,p):
 
     if id_detail_produit != 0:
         if p=='p':
-            detail_produit = DetailProduit.objects.get(id_Produit=id_detail_produit)
+            detail_produit = list(DetailProduit.objects.filter(id_Produit=id_detail_produit))[-1]
             return Response(
                             DetailProduitSerializer([detail_produit], many=True).data
                         )
@@ -591,7 +612,6 @@ def detail_produit(request, id_detail_produit,p):
                     status=status.HTTP_201_CREATED
                 )
 
-        print(serializer.errors)    
         return Response(
                 serializer.errors,
                 status=status.HTTP_400_BAD_REQUEST
@@ -614,7 +634,6 @@ def detail_produit(request, id_detail_produit,p):
             serializer.save()
             return Response(serializer.data)
 
-        print("ERREUR MODIFICATION DETAIL PRODUIT :", serializer.errors)
         return Response(
             serializer.errors,
             status=status.HTTP_400_BAD_REQUEST
@@ -963,7 +982,7 @@ def tableau_de_bord(request):
     )["total"] or 0
 
     produits_stock_faible = Produit.objects.filter(
-        stock_disponible__lte=models.F("seuil_alerte")
+        stock_disponible__lte=F("seuil_alerte")
     ).count()
 
     return Response({
@@ -975,3 +994,321 @@ def tableau_de_bord(request):
         "produits_stock_faible": produits_stock_faible,
     })
 
+
+
+
+
+# ==========================================================
+# 14. GESTION DES ROLES
+# ==========================================================
+
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
+def roles(request):
+
+    if not verifier_droit_administration(request.user):
+        return erreur(
+            "Accès réservé à l'administrateur principal.",
+            status.HTTP_403_FORBIDDEN
+        )
+
+    if request.method == "GET":
+
+        groupes = Group.objects.prefetch_related(
+            "permissions"
+        ).all().order_by("name")
+
+        resultat = []
+
+        for groupe in groupes:
+            resultat.append({
+                "id": groupe.id,
+                "nom": groupe.name,
+                "permissions": [
+                    {
+                        "id": p.id,
+                        "nom": p.name,
+                        "codename": p.codename,
+                        "modele": p.content_type.model,
+                        "application": p.content_type.app_label
+                    }
+                    for p in groupe.permissions.all()
+                ]
+            })
+
+        return Response(resultat)
+
+    nom = request.data.get("nom", "").strip()
+    permission_ids = request.data.get("permission_ids", [])
+
+    if not nom:
+        return erreur("Le nom du rôle est obligatoire.")
+
+    if Group.objects.filter(name__iexact=nom).exists():
+        return erreur("Ce rôle existe déjà.")
+
+    if not isinstance(permission_ids, list):
+        return erreur("La liste des permissions est invalide.")
+
+    permissions_selectionnees = Permission.objects.filter(
+        id__in=permission_ids,
+        content_type__app_label="main"
+    )
+
+    if permissions_selectionnees.count() != len(set(permission_ids)):
+        return erreur("Certaines permissions sont invalides.")
+
+    groupe = Group.objects.create(name=nom)
+
+    groupe.permissions.set(permissions_selectionnees)
+
+    return Response({
+        "message": "Rôle créé avec succès.",
+        "id": groupe.id,
+        "nom": groupe.name
+    }, status=status.HTTP_201_CREATED)
+
+
+# ==========================================================
+# 15. LISTE DES PERMISSIONS
+# ==========================================================
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def permissions(request):
+
+    if not verifier_droit_administration(request.user):
+        return erreur(
+            "Accès réservé à l'administrateur principal.",
+            status.HTTP_403_FORBIDDEN
+        )
+
+    donnees = Permission.objects.select_related(
+        "content_type"
+    ).filter(
+        content_type__app_label="main"
+    ).order_by(
+        "content_type__model",
+        "codename"
+    )
+
+    resultat = []
+
+    for permission in donnees:
+        resultat.append({
+            "id": permission.id,
+            "nom": permission.name,
+            "codename": permission.codename,
+            "modele": permission.content_type.model,
+            "application": permission.content_type.app_label
+        })
+
+    return Response(resultat)
+
+
+# ==========================================================
+# 16. ATTRIBUTION DE PLUSIEURS ROLES
+# ==========================================================
+
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
+def droits_utilisateur(request, id_utilisateur):
+
+    if not verifier_droit_administration(request.user):
+        return erreur(
+            "Accès réservé à l'administrateur principal.",
+            status.HTTP_403_FORBIDDEN
+        )
+
+    utilisateur_cible = get_object_or_404(
+        Utilisateur,
+        pk=id_utilisateur
+    )
+
+    # ------------------------------------------------------
+    # CONSULTER LES DROITS
+    # ------------------------------------------------------
+
+    if request.method == "GET":
+
+        groupes = utilisateur_cible.groups.prefetch_related(
+            "permissions"
+        ).all()
+
+        roles_resultat = []
+
+        for groupe in groupes:
+            roles_resultat.append({
+                "id": groupe.id,
+                "nom": groupe.name,
+                "permissions": list(
+                    groupe.permissions.values_list("id", flat=True)
+                )
+            })
+
+        permissions_individuelles = (
+            utilisateur_cible.user_permissions.all()
+        )
+
+        permissions_effectives_ids = set(
+            permissions_individuelles.values_list("id", flat=True)
+        )
+
+        for groupe in groupes:
+            permissions_effectives_ids.update(
+                groupe.permissions.values_list("id", flat=True)
+            )
+
+        permissions_effectives = Permission.objects.filter(
+            id__in=permissions_effectives_ids
+        ).select_related("content_type")
+
+        return Response({
+            "utilisateur": {
+                "id": utilisateur_cible.idUtilisateur,
+                "nom_utilisateur": utilisateur_cible.nom_utilisateur
+            },
+
+            "roles": roles_resultat,
+
+            "permissions_individuelles": list(
+                permissions_individuelles.values_list("id", flat=True)
+            ),
+
+            "permissions_effectives": [
+                {
+                    "id": p.id,
+                    "nom": p.name,
+                    "codename": p.codename,
+                    "modele": p.content_type.model,
+                    "application": p.content_type.app_label
+                }
+                for p in permissions_effectives
+            ]
+        })
+
+    # ------------------------------------------------------
+    # ENREGISTRER PLUSIEURS ROLES ET PERMISSIONS
+    # ------------------------------------------------------
+
+    roles_ids = request.data.get("roles_ids", [])
+
+    permission_ids = request.data.get(
+        "permission_ids",
+        []
+    )
+
+    if not isinstance(roles_ids, list):
+        return erreur("La liste des rôles est invalide.")
+
+    if not isinstance(permission_ids, list):
+        return erreur("La liste des permissions est invalide.")
+
+    if len(roles_ids) != len(set(roles_ids)):
+        return erreur("La liste des rôles contient des doublons.")
+
+    if len(permission_ids) != len(set(permission_ids)):
+        return erreur("La liste des permissions contient des doublons.")
+
+    groupes = Group.objects.filter(
+        id__in=roles_ids
+    )
+
+    if groupes.count() != len(roles_ids):
+        return erreur("Un ou plusieurs rôles sont invalides.")
+
+    permissions_selectionnees = Permission.objects.filter(
+        id__in=permission_ids,
+        content_type__app_label="main"
+    )
+
+    if permissions_selectionnees.count() != len(permission_ids):
+        return erreur("Une ou plusieurs permissions sont invalides.")
+
+    with transaction.atomic():
+
+        # Un utilisateur peut maintenant avoir plusieurs rôles.
+        utilisateur_cible.groups.set(groupes)
+
+        # Permissions individuelles complémentaires.
+        utilisateur_cible.user_permissions.set(
+            permissions_selectionnees
+        )
+
+    return Response({
+        "message": "Les rôles et permissions ont été enregistrés.",
+        "roles": [
+            {
+                "id": groupe.id,
+                "nom": groupe.name
+            }
+            for groupe in utilisateur_cible.groups.all()
+        ],
+        "permissions_individuelles": list(
+            utilisateur_cible.user_permissions.values_list(
+                "id",
+                flat=True
+            )
+        )
+    }, status=status.HTTP_200_OK)
+
+
+# ==========================================================
+# CONTROLE CENTRALISE DES PERMISSIONS
+# ==========================================================
+
+def verifier_permission_action(request, modele):
+    """
+    Vérifie les permissions Django selon la méthode HTTP.
+
+    GET     -> view
+    POST    -> add
+    PUT     -> change
+    PATCH   -> change
+    DELETE  -> delete
+    """
+
+    utilisateur = request.user
+
+    if not utilisateur.is_authenticated:
+        return erreur(
+            "Vous devez être connecté.",
+            status.HTTP_401_UNAUTHORIZED
+        )
+
+    if not utilisateur.est_actif:
+        return erreur(
+            "Votre compte est désactivé.",
+            status.HTTP_403_FORBIDDEN
+        )
+
+    actions = {
+        "GET": "view",
+        "POST": "add",
+        "PUT": "change",
+        "PATCH": "change",
+        "DELETE": "delete",
+    }
+
+    action = actions.get(request.method)
+
+    if action is None:
+        return erreur(
+            "Action non autorisée.",
+            status.HTTP_405_METHOD_NOT_ALLOWED
+        )
+
+    codename = f"main.{action}_{modele}"
+
+    # Le superutilisateur possède tous les droits.
+    if utilisateur.is_superuser:
+        return None
+
+    # Vérification des permissions individuelles et des rôles.
+    if utilisateur.has_perm(codename):
+        return None
+
+    return erreur(
+        f"Vous ne possédez pas l'autorisation nécessaire : {codename}.",
+        status.HTTP_403_FORBIDDEN
+    )

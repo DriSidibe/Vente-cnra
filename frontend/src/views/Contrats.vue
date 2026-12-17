@@ -20,11 +20,15 @@ interface Client {
 }
 
 interface Produit {
-    Id_Produit?: number
-    id?: number
+    Id_Produit: number
+    categorie: number 
+    utilisateur: number
     code_produit: string
-    designationprod: string
-    stockdisponible: number
+    designation: string
+    description: string | null
+    stock_disponible: number
+    seuil_alerte: number
+    actif: boolean
 }
 
 interface DetailProduit {
@@ -35,19 +39,6 @@ interface DetailProduit {
     date_debut: string
     date_fin: string | null
     est_promotion: boolean
-}
-
-
-interface OptionProduitDetail {
-    idDetailproduit: number
-    code_produit: string
-    designationprod: string
-    stockdisponible: number
-    prix_unitaire_local: number
-    prix_unitaire_externe: number
-    est_promotion: boolean
-    date_debut: string
-    date_fin: string
 }
 
 interface Contrat {
@@ -82,12 +73,24 @@ interface FormulaireContrat {
     type_vente: string
     mode_paiement: string
     client: string
-    produit_detail: string
+    produit_details: string
     quantite: number
     pourcentage_securite: number
     observation: string
     cdex: string
     directeur: string
+}
+
+interface OptionProduitDetail {
+    idDetailproduit: number
+    code_produit: string
+    designationprod: string
+    stockdisponible: number
+    prix_unitaire_local: number
+    prix_unitaire_externe: number
+    est_promotion: boolean
+    date_debut: string
+    date_fin: string
 }
 
 /* =====================================================
@@ -131,6 +134,7 @@ const periodeSelectionnee = ref<Periode>('AUJOURD_HUI')
 
 const dateDebutSelectionnee = ref('')
 const dateFinSelectionnee = ref('')
+const produitSelectione = ref('')
 
 const periodes: { valeur: Periode; libelle: string }[] = [
     { valeur: 'TOUS', libelle: 'Tous les contrats' },
@@ -177,7 +181,7 @@ function creerFormulaireVide(): FormulaireContrat {
         type_vente: 'LOCAL',
         mode_paiement: 'ESPECES',
         client: '',
-        produit_detail: '',
+        produit_details: '',
         quantite: 0,
         pourcentage_securite: 1,
         observation: '',
@@ -289,7 +293,7 @@ async function chargerDonnees(): Promise<boolean> {
             apiGet<unknown>('/client/0/'),
             apiGet<unknown>('/produit/0/'),
             apiGet<unknown>('/utilisateurs/'),
-            apiGet<unknown>('/detail_produit/0/'),
+            apiGet<unknown>('/detail_produit/0/a/'),
             apiGet<unknown>('/contrats/0/')
         ])
 
@@ -350,7 +354,7 @@ const optionsProduitDetail = computed<OptionProduitDetail[]>(() => {
         const produit = typeof item.produit === 'object'
             ? item.produit
             : produits.value.find(
-                p => Number(p.Id_Produit ?? p.id) === Number(item.produit)
+                p => Number(p.Id_Produit) === Number(item.produit)
             )
 
        
@@ -360,10 +364,10 @@ const optionsProduitDetail = computed<OptionProduitDetail[]>(() => {
 
             code_produit: produit?.code_produit ?? '',
 
-            designationprod: produit?.designationprod ?? '',
+            designationprod: produit?.designation ?? '',
 
             stockdisponible: Number(
-                produit?.stockdisponible ?? 0
+                produit?.stock_disponible ?? 0
             ),
 
             prix_unitaire_local: Number(
@@ -383,12 +387,23 @@ const optionsProduitDetail = computed<OptionProduitDetail[]>(() => {
     })
 })
 
+const detailProduit = computed(() => {
+
+    return detail_produits.value.find(
+        item =>
+            item.produit ===
+            Number(produitSelectione.value)
+    ) ?? null
+
+})
+
+
 const produitDetailSelectionne = computed(() => {
 
     return optionsProduitDetail.value.find(
         item =>
             item.idDetailproduit ===
-            Number(formulaire.value.produit_detail)
+            Number(formulaire.value.produit_details)
     ) ?? null
 
 })
@@ -551,7 +566,7 @@ function monnaie(valeur: number): string {
 ===================================================== */
 
 watch(
-    () => formulaire.value.produit_detail,
+    () => formulaire.value.produit_details,
     () => {
         formulaire.value.quantite = 1
     }
@@ -817,7 +832,7 @@ function nomProduitContrat(contrat: Contrat): string {
         const detail = contrat.detail_produit
 
         if (typeof detail.produit === 'object') {
-            return detail.produit.designationprod
+            return detail.produit.designation
         }
     }
 
@@ -830,15 +845,15 @@ function nomProduitContrat(contrat: Contrat): string {
     if (detail) {
 
         if (typeof detail.produit === 'object') {
-            return detail.produit.designationprod
+            return detail.produit.designation
         }
 
         const produit = produits.value.find(
-            p => Number(p.Id_Produit ?? p.id) ===
+            p => Number(p.Id_Produit) ===
                 Number(detail.produit)
         )
 
-        return produit?.designationprod ?? 'Produit inconnu'
+        return produit?.designation ?? 'Produit inconnu'
     }
 
     return 'Produit inconnu'
@@ -1551,10 +1566,10 @@ onMounted(async () => {
 
                     <div class="champ">
                         <label>Produit <span>*</span></label>
-
+                        <p>{{ detailProduit }}</p>
                         <CustomSelect
-                            v-model="formulaire.produit_detail"
-                            :options="optionsProduitDetail"
+                            v-model="produitSelectione"
+                            :options="produits"
                             value-key="idDetailproduit"
                             :display-keys="[
                                 'code_produit',

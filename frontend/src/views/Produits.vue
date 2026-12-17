@@ -42,7 +42,7 @@ interface FormulaireProduit {
 interface DetailProduit {
     idDetailProduit: number
     id_Produit: number
-    date_debut: string
+    date_debut: string | undefined
     date_fin: string | null
     prix_unitaire_externe: number
     prix_unitaire_local: number
@@ -70,6 +70,8 @@ const afficherFormulaire = ref(false)
 const modeModification = ref(false)
 const produitEnModification = ref<number | null>(null)
 
+const in_promotion = ref(false)
+
 const formulaire = ref<FormulaireProduit>({
     categorie: '',
     code_produit: '',
@@ -83,7 +85,7 @@ const formulaire = ref<FormulaireProduit>({
 const detailFormulaire = ref<DetailProduit>({
     idDetailProduit: 0,
     id_Produit: 0,
-    date_debut: '0001-01-01',
+    date_debut: new Date().toISOString().split('T')[0],
     date_fin: null,
     prix_unitaire_externe: 0,
     prix_unitaire_local: 0,
@@ -288,7 +290,7 @@ function reinitialiserFormulaire(): void {
     detailFormulaire.value = {
         idDetailProduit: 0,
         id_Produit: 0,
-        date_debut: '0001-01-01',
+        date_debut: new Date().toISOString().split('T')[0],
         date_fin: null,
         prix_unitaire_externe: 0,
         prix_unitaire_local: 0,
@@ -338,6 +340,8 @@ async function modifierProduit(produit: Produit): Promise<void> {
         prix_unitaire_local: detail?.prix_unitaire_local ?? 0,
         est_promotion: detail?.est_promotion ?? false
     }
+
+    in_promotion.value = detailFormulaire.value.est_promotion
 
       
 
@@ -452,7 +456,7 @@ async function enregistrerProduit(): Promise<void> {
             )
 
             await apiPut<any>(
-                `/detail_produit/0/a`,
+                `/detail_produit/0/a/`,
                 donnees_detail_produit
             )
 
@@ -540,6 +544,12 @@ function dateHeureActuelle(): string {
 
 function stockFaible(produit: Produit): boolean {
     return produit.stock_disponible <= produit.seuil_alerte
+}
+
+function changePromotion(){
+    in_promotion.value = !in_promotion.value;
+    detailFormulaire.value.date_debut = new Date().toISOString().split('T')[0]
+    detailFormulaire.value.date_fin = null
 }
 
 /* =====================================================
@@ -903,7 +913,7 @@ onMounted(async () => {
 
                 <div class="titre-section">
                     <span>02</span>
-
+                    
                     <div>
                         <h2>Détails</h2>
                         <p>Détails sur les prix du produit</p>
@@ -931,6 +941,35 @@ onMounted(async () => {
                             
                         >
                     </div>
+
+                    <div v-if="in_promotion" class="champ">
+                        <label>Début de la promotion</label>
+
+                        <input
+                            v-model="detailFormulaire.date_debut"
+                            type="date"
+                            disabled
+                        >
+                    </div>
+
+                    <div v-if="in_promotion" class="champ">
+                        <label>Fin de la promotion</label>
+
+                        <input
+                            v-model="detailFormulaire.date_fin"
+                            type="date"
+                            
+                        >
+                    </div>
+                    <div class="champ" style="display: flex; align-items: center; flex-direction: row;">
+                        
+                        <input
+                            v-model="detailFormulaire.est_promotion"
+                            type="checkbox"
+                            @change="changePromotion()"
+                        >
+                        <p>Est promotion</p>
+                    </div>
                 </div>
 
             </section>
@@ -940,7 +979,7 @@ onMounted(async () => {
             <section class="section-formulaire">
 
                 <div class="titre-section">
-                    <span>02</span>
+                    <span>03</span>
 
                     <div>
                         <h2>Gestion du stock</h2>
