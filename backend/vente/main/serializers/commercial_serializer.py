@@ -162,6 +162,7 @@ class ContratSerializer(serializers.ModelSerializer):
         read_only_fields = (
             "num_contrat",
             "montant_total",
+            "utilisateur",
         )
 
     def validate(self, attrs):
@@ -172,9 +173,9 @@ class ContratSerializer(serializers.ModelSerializer):
 
         instance = self.instance
 
-        produit_detail = attrs.get(
-            "produit_detail",
-            instance.produit_detail if instance else None
+        detail = attrs.get(
+            "detail_produit",
+            instance.detail_produit if instance else None
         )
 
         type_vente = attrs.get(
@@ -202,9 +203,7 @@ class ContratSerializer(serializers.ModelSerializer):
                 "prix_unitaire": "Le prix unitaire doit être supérieur à zéro."
             })
 
-        if produit_detail and type_vente and prix_unitaire is not None:
-            detail = produit_detail.detail_produit
-
+        if detail and type_vente and prix_unitaire is not None:
             if type_vente == "LOCAL":
                 prix_attendu = detail.prix_unitaire_local
 
@@ -224,7 +223,39 @@ class ContratSerializer(serializers.ModelSerializer):
                     )
                 })
 
+        if quantite is not None and prix_unitaire is not None:
+            pourcentage_securite = attrs.get(
+                "pourcentage_securite",
+                instance.pourcentage_securite if instance else Decimal("0.00")
+            )
+
+            frais_timbre = attrs.get(
+                "frais_timbre",
+                instance.frais_timbre if instance else Decimal("0.00")
+            )
+
+            montant_ht = prix_unitaire * quantite
+            remise = montant_ht * pourcentage_securite / 100
+
+            attrs["montant_total"] = (
+                montant_ht - remise + frais_timbre
+            ).quantize(Decimal("0.01"))
+
         return attrs
+
+    def create(self, validated_data):
+        numeros = Contrat.objects.filter(
+            num_contrat__regex=r"^CONT-[0-9]+$"
+        ).values_list("num_contrat", flat=True)
+
+        dernier_numero = max(
+            (int(numero.split("-")[1]) for numero in numeros),
+            default=0
+        )
+
+        validated_data["num_contrat"] = f"CONT-{dernier_numero + 1}"
+
+        return super().create(validated_data)
 
 
 # ==========================================================

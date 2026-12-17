@@ -33,7 +33,7 @@ interface Produit {
 
 interface DetailProduit {
     idDetailproduit: number
-    produit: number | Produit
+    id_Produit: number
     prix_unitaire_local: number
     prix_unitaire_externe: number
     date_debut: string
@@ -73,24 +73,11 @@ interface FormulaireContrat {
     type_vente: string
     mode_paiement: string
     client: string
-    produit_details: string
     quantite: number
     pourcentage_securite: number
     observation: string
     cdex: string
     directeur: string
-}
-
-interface OptionProduitDetail {
-    idDetailproduit: number
-    code_produit: string
-    designationprod: string
-    stockdisponible: number
-    prix_unitaire_local: number
-    prix_unitaire_externe: number
-    est_promotion: boolean
-    date_debut: string
-    date_fin: string
 }
 
 /* =====================================================
@@ -134,7 +121,7 @@ const periodeSelectionnee = ref<Periode>('AUJOURD_HUI')
 
 const dateDebutSelectionnee = ref('')
 const dateFinSelectionnee = ref('')
-const produitSelectione = ref('')
+const produitSelectione = ref<string | number>('')
 
 const periodes: { valeur: Periode; libelle: string }[] = [
     { valeur: 'TOUS', libelle: 'Tous les contrats' },
@@ -181,7 +168,6 @@ function creerFormulaireVide(): FormulaireContrat {
         type_vente: 'LOCAL',
         mode_paiement: 'ESPECES',
         client: '',
-        produit_details: '',
         quantite: 0,
         pourcentage_securite: 1,
         observation: '',
@@ -347,66 +333,20 @@ const clientSelectionne = computed(() =>
    PRODUITS : PRODUIT DETAIL PRODUIT
 ===================================================== */
 
-const optionsProduitDetail = computed<OptionProduitDetail[]>(() => {
-
-    return detail_produits.value.map(item => {
-
-        const produit = typeof item.produit === 'object'
-            ? item.produit
-            : produits.value.find(
-                p => Number(p.Id_Produit) === Number(item.produit)
-            )
-
-       
-
-        return {
-            IdProduit: item.idDetailproduit,
-
-            code_produit: produit?.code_produit ?? '',
-
-            designationprod: produit?.designation ?? '',
-
-            stockdisponible: Number(
-                produit?.stock_disponible ?? 0
-            ),
-
-            prix_unitaire_local: Number(
-                item.prix_unitaire_local ?? 0
-            ),
-
-            prix_unitaire_externe: Number(
-                item.prix_unitaire_externe ?? 0
-            ),
-
-            est_promotion: item.est_promotion,
-
-            date_debut: item.date_debut,
-
-            date_fin: item.date_fin
-        }
-    })
-})
-
-const detailProduit = computed(() => {
-
-    return detail_produits.value.find(
-        item =>
-            item.produit ===
-            Number(produitSelectione.value)
+const produitChoisi = computed(() =>
+    produits.value.find(
+        produit => produit.Id_Produit === Number(produitSelectione.value)
     ) ?? null
+)
 
-})
-
-
-const produitDetailSelectionne = computed(() => {
-
-    return optionsProduitDetail.value.find(
-        item =>
-            item.idDetailproduit ===
-            Number(formulaire.value.produit_details)
-    ) ?? null
-
-})
+const detailProduit = computed(() =>
+    detail_produits.value
+        .filter(detail => detail.id_Produit === produitChoisi.value?.Id_Produit)
+        .sort((a, b) =>
+            b.date_debut.localeCompare(a.date_debut) ||
+            b.idDetailproduit - a.idDetailproduit
+        )[0] ?? null
+)
 
 /* =====================================================
    RESPONSABLES
@@ -447,13 +387,15 @@ function nomUtilisateur(u: Utilisateur): string {
 
 const prixUnitaire = computed(() => {
 
-    const produit = produitDetailSelectionne.value
+    const detail = detailProduit.value
 
-    if (!produit) return 0
+    if (!detail) return 0
 
-    return formulaire.value.type_vente === 'LOCAL'
-        ? produit.prix_unitaire_local
-        : produit.prix_unitaire_externe
+    return Number(
+        formulaire.value.type_vente === 'LOCAL'
+            ? detail.prix_unitaire_local
+            : detail.prix_unitaire_externe
+    )
 })
 
 const montantHT = computed(() => {
@@ -542,10 +484,10 @@ const resteALivrer = computed(() => {
 
 const stockInsuffisant = computed(() => {
 
-    if (!produitDetailSelectionne.value) return false
+    if (!produitChoisi.value) return false
 
     return Number(formulaire.value.quantite) >
-        produitDetailSelectionne.value.stockdisponible
+        produitChoisi.value.stock_disponible
 })
 
 /* =====================================================
@@ -566,7 +508,7 @@ function monnaie(valeur: number): string {
 ===================================================== */
 
 watch(
-    () => formulaire.value.produit_details,
+    produitSelectione,
     () => {
         formulaire.value.quantite = 1
     }
@@ -826,37 +768,17 @@ function nomClientContrat(contrat: Contrat): string {
 
 function nomProduitContrat(contrat: Contrat): string {
 
-    if (typeof contrat.detail_produit === 'object' &&
-        contrat.detail_produit !== null) {
-
-        const detail = contrat.detail_produit
-
-        if (typeof detail.produit === 'object') {
-            return detail.produit.designation
-        }
-    }
+    const idDetail = typeof contrat.detail_produit === 'object'
+        ? contrat.detail_produit.idDetailproduit
+        : contrat.detail_produit
 
     const detail = detail_produits.value.find(
-        item =>
-            item.idDetailproduit ===
-            Number(contrat.detail_produit)
+        item => item.idDetailproduit === idDetail
     )
 
-    if (detail) {
-
-        if (typeof detail.produit === 'object') {
-            return detail.produit.designation
-        }
-
-        const produit = produits.value.find(
-            p => Number(p.Id_Produit) ===
-                Number(detail.produit)
-        )
-
-        return produit?.designation ?? 'Produit inconnu'
-    }
-
-    return 'Produit inconnu'
+    return produits.value.find(
+        produit => produit.Id_Produit === detail?.id_Produit
+    )?.designation ?? 'Produit inconnu'
 }
 
 function dateLisible(date: string): string {
@@ -922,6 +844,7 @@ async function retournerListe() {
 function reinitialiserFormulaire() {
 
     formulaire.value = creerFormulaireVide()
+    produitSelectione.value = ''
 }
 
 /* =====================================================
@@ -938,8 +861,13 @@ async function enregistrerContrat() {
         return
     }
 
-    if (!produitDetailSelectionne.value) {
+    if (!produitChoisi.value) {
         erreur.value = 'Veuillez sélectionner un produit.'
+        return
+    }
+
+    if (!detailProduit.value) {
+        erreur.value = 'Aucun détail n’est enregistré pour ce produit.'
         return
     }
 
@@ -991,26 +919,18 @@ async function enregistrerContrat() {
         return
     }
 
-    /*
-       On combine la date et l'heure dans le champ
-       date_contrat envoyé au backend.
-    */
-
-    const dateHeureContrat =
-        `${formulaire.value.date_contrat}T${formulaire.value.heure_contrat}:00`
-
     const donnees = {
 
         num_contrat: prochainNumeroContrat.value,
 
-        date_contrat: dateHeureContrat,
+        date_contrat: formulaire.value.date_contrat,
 
         type_vente: formulaire.value.type_vente,
 
         mode_paiement: formulaire.value.mode_paiement,
 
-        produit_detail:
-            produitDetailSelectionne.value.idDetailproduit,
+        detail_produit:
+            detailProduit.value.idDetailproduit,
 
         client: idClient(clientSelectionne.value),
 
@@ -1043,7 +963,7 @@ async function enregistrerContrat() {
     try {
 
         const reponse = await apiPost<any>(
-            '/contrats/',
+            '/contrats/0/',
             donnees
         )
 
@@ -1566,19 +1486,18 @@ onMounted(async () => {
 
                     <div class="champ">
                         <label>Produit <span>*</span></label>
-                        <p>{{ detailProduit }}</p>
                         <CustomSelect
                             v-model="produitSelectione"
                             :options="produits"
-                            value-key="idDetailproduit"
+                            value-key="Id_Produit"
                             :display-keys="[
                                 'code_produit',
-                                'designationprod'
+                                'designation'
                             ]"
                             :search-keys="[
                                 'code_produit',
-                                'designationprod',
-                                'stockdisponible'
+                                'designation',
+                                'stock_disponible'
                             ]"
                             placeholder="Rechercher un produit..."
                         />
@@ -1588,7 +1507,7 @@ onMounted(async () => {
                         <label>Désignation</label>
 
                         <input
-                            :value="produitDetailSelectionne?.designationprod ?? ''"
+                            :value="produitChoisi?.designation ?? ''"
                             type="text"
                             readonly
                         >
@@ -1598,7 +1517,7 @@ onMounted(async () => {
                         <label>Stock disponible</label>
 
                         <input
-                            :value="produitDetailSelectionne?.stockdisponible ?? 0"
+                            :value="produitChoisi?.stock_disponible ?? 0"
                             type="number"
                             readonly
                         >
@@ -1608,7 +1527,7 @@ onMounted(async () => {
                         <label>Prix unitaire local</label>
 
                         <input
-                            :value="monnaie(produitDetailSelectionne?.prix_unitaire_local ?? 0)"
+                            :value="monnaie(Number(detailProduit?.prix_unitaire_local ?? 0))"
                             type="text"
                             readonly
                         >
@@ -1618,7 +1537,7 @@ onMounted(async () => {
                         <label>Prix unitaire externe</label>
 
                         <input
-                            :value="monnaie(produitDetailSelectionne?.prix_unitaire_externe ?? 0)"
+                            :value="monnaie(Number(detailProduit?.prix_unitaire_externe ?? 0))"
                             type="text"
                             readonly
                         >
@@ -1638,7 +1557,7 @@ onMounted(async () => {
                         <label>Promotion</label>
 
                         <input
-                            :value="produitDetailSelectionne?.est_promotion ? 'Oui' : 'Non'"
+                            :value="detailProduit?.est_promotion ? 'Oui' : 'Non'"
                             type="text"
                             readonly
                         >
@@ -1648,7 +1567,7 @@ onMounted(async () => {
                         <label>Début de validité</label>
 
                         <input
-                            :value="produitDetailSelectionne?.date_debut ?? ''"
+                            :value="detailProduit?.date_debut ?? ''"
                             type="text"
                             readonly
                         >
@@ -1658,7 +1577,7 @@ onMounted(async () => {
                         <label>Fin de validité</label>
 
                         <input
-                            :value="produitDetailSelectionne?.date_fin ?? ''"
+                            :value="detailProduit?.date_fin ?? ''"
                             type="text"
                             readonly
                         >
@@ -1965,7 +1884,7 @@ onMounted(async () => {
                     :disabled="
                         enregistrement ||
                         stockInsuffisant ||
-                        !produitDetailSelectionne ||
+                        !detailProduit ||
                         !clientSelectionne
                     "
                 >
